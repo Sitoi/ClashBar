@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @MainActor
@@ -22,6 +23,35 @@ extension AppViewModel {
                 self?.handleNetworkReachabilityStatus(status)
             }
         }
+        self.startSystemWakeObserverIfNeeded()
+    }
+
+    func reactivateNetworkReachabilityMonitoringIfStale() {
+        guard self.isNetworkReachabilityMonitoring else {
+            self.updateNetworkReachabilityMonitoringState()
+            return
+        }
+        self.networkReachabilityMonitor.restartIfNeeded()
+    }
+
+    private func startSystemWakeObserverIfNeeded() {
+        guard self.systemWakeObserver == nil else { return }
+        self.systemWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main)
+        { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleSystemDidWake()
+            }
+        }
+    }
+
+    private func handleSystemDidWake() {
+        self.networkReachabilityMonitor.restartIfNeeded()
+        self.enforceNetworkManagedCorePolicyIfNeeded()
+        self.updateDataAcquisitionPolicy()
+        self.flushPendingTrafficSnapshotIfNeeded(immediately: true)
     }
 
     func stopNetworkReachabilityMonitoring() {
@@ -29,6 +59,11 @@ extension AppViewModel {
         self.networkAutoStopTask = nil
         self.networkAutoStartTask?.cancel()
         self.networkAutoStartTask = nil
+
+        if let observer = self.systemWakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            self.systemWakeObserver = nil
+        }
 
         if self.isNetworkReachabilityMonitoring {
             self.networkReachabilityMonitor.stop()

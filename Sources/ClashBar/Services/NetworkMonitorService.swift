@@ -20,6 +20,7 @@ final class NetworkReachabilityMonitor {
 
     private let queue: DispatchQueue
     private var monitor: NWPathMonitor?
+    private var statusHandler: StatusHandler?
 
     init(queue: DispatchQueue = DispatchQueue(label: "com.clashbar.network-reachability", qos: .utility)) {
         self.queue = queue
@@ -32,6 +33,7 @@ final class NetworkReachabilityMonitor {
     func start(handler: @escaping StatusHandler) {
         self.stop()
 
+        self.statusHandler = handler
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { path in
             handler(NetworkReachabilityStatus(pathStatus: path.status))
@@ -40,8 +42,14 @@ final class NetworkReachabilityMonitor {
         self.monitor = monitor
     }
 
+    func restartIfNeeded() {
+        guard let statusHandler else { return }
+        self.start(handler: statusHandler)
+    }
+
     func stop() {
         self.monitor?.cancel()
         self.monitor = nil
+        self.statusHandler = nil
     }
 }
