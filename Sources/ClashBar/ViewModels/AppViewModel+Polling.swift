@@ -77,7 +77,7 @@ extension AppViewModel {
         guard isPanelPresented != presented else { return }
         isPanelPresented = presented
         if !presented {
-            cancelProxyPortsAutoSave()
+            if !self.isRemoteTarget { self.cancelProxyPortsAutoSave() }
             self.resetTrafficTotalsForHiddenPanel()
             self.releasePanelCachedData()
         }
@@ -93,6 +93,7 @@ extension AppViewModel {
     }
 
     func setActiveMenuTab(_ tab: RootTab) {
+        guard self.availableTabs.contains(tab) else { return }
         let changed = activeMenuTab != tab
         activeMenuTab = tab
         self.updateDataAcquisitionPolicy()
@@ -149,6 +150,7 @@ extension AppViewModel {
     }
 
     func updateDataAcquisitionPolicy() {
+        guard !self.needsRemoteMachine, !self.isPerformingRemoteCoreAction else { return }
         guard self.isRemoteTarget || self.processManager.isRunning else {
             self.ensurePeriodicTasksForCurrentVisibility()
             mediumFrequencyIntervalNanoseconds = foregroundMediumFrequencyIntervalNanoseconds
@@ -167,7 +169,7 @@ extension AppViewModel {
     }
 
     func refreshForActivatedTab(_ tab: RootTab, generation: Int? = nil) async {
-        guard self.isRemoteTarget || self.processManager.isRunning else { return }
+        guard !self.isPerformingRemoteCoreAction, self.isRemoteTarget || self.processManager.isRunning else { return }
 
         func shouldContinueRefresh() -> Bool {
             guard let generation else { return true }
@@ -209,7 +211,8 @@ extension AppViewModel {
     }
 
     private func refreshMediumFrequency() async {
-        await runRefresh {
+        guard !self.needsRemoteMachine else { return }
+        await runRefresh(isDashboardRefresh: self.isRemoteTarget) {
             let client = try self.clientOrThrow()
             async let versionTask: VersionInfo = client.request(.version)
             async let configTask: ConfigSnapshot = client.request(.getConfigs)
@@ -224,6 +227,7 @@ extension AppViewModel {
                     proxyGroupsTask,
                     providersTask)
 
+                guard client === self.apiClient, !Task.isCancelled else { return }
                 self.version = versionInfo.version
                 self.applyRuntimeConfigSnapshot(configSnapshot)
                 self.noteProxyProvidersAPIAvailability(error: providersResult.error)
@@ -232,6 +236,7 @@ extension AppViewModel {
                     proxyProviders: providersResult.providers)
             } else {
                 let (versionInfo, configSnapshot) = try await (versionTask, configTask)
+                guard client === self.apiClient, !Task.isCancelled else { return }
                 self.version = versionInfo.version
                 self.applyRuntimeConfigSnapshot(configSnapshot)
             }
@@ -241,6 +246,7 @@ extension AppViewModel {
     func fetchRuntimeConfigSnapshot() async throws -> ConfigSnapshot {
         let client = try clientOrThrow()
         let config: ConfigSnapshot = try await client.request(.getConfigs)
+        guard client === self.apiClient else { throw CancellationError() }
         self.applyRuntimeConfigSnapshot(config)
         return config
     }
@@ -249,6 +255,20 @@ extension AppViewModel {
         let remoteMode = normalizeMode(config.mode)
         if let remoteMode {
             currentMode = remoteMode
+        }
+        if self.isRemoteTarget {
+            if self.isTunEnabled != (config.tunEnabled ?? false) {
+                self.isTunEnabled = config.tunEnabled ?? false
+            }
+            if self.tunStack != config.tun?.stack { self.tunStack = config.tun?.stack }
+            if self.remoteConfig != config {
+                self.remoteConfig = config
+                self.refreshLogsStreamLevelIfNeeded()
+            }
+            self.applyExternalUIConfiguration(
+                hasURL: config.externalUIURL.trimmedNonEmpty != nil,
+                name: config.externalUIName)
+            return
         }
         logLevel = config.logLevel ?? logLevel
 
@@ -260,10 +280,10 @@ extension AppViewModel {
 
         tunStack = config.tun?.stack?.trimmedNonEmpty ?? tunStack
 
-        if !self.isRemoteTarget, let externalController = config.externalController {
+        if let externalController = config.externalController {
             applyExternalControllerFromConfig(externalController)
         }
-        if self.isRemoteTarget || config.externalUIURL != nil || config.externalUIName != nil {
+        if config.externalUIURL != nil || config.externalUIName != nil {
             self.applyExternalUIConfiguration(
                 hasURL: config.externalUIURL.trimmedNonEmpty != nil,
                 name: config.externalUIName)
@@ -349,20 +369,12 @@ extension AppViewModel {
     }
 
     private func refreshLowFrequency() async {
-        switch activeMenuTab {
-        case .proxy:
+        guard !self.needsRemoteMachine else { return }
+        if activeMenuTab == .proxy || activeMenuTab == .rules {
             await refreshProvidersAndRules()
-            if !self.isRemoteTarget {
-                await self.refreshSystemProxyStatus()
-            }
-        case .rules:
-            await refreshProvidersAndRules()
-        case .system:
-            if !self.isRemoteTarget {
-                await self.refreshSystemProxyStatus()
-            }
-        case .connections, .logs:
-            break
+        }
+        if !self.showsDashboard, !Task.isCancelled, activeMenuTab == .proxy || activeMenuTab == .system {
+            await self.refreshSystemProxyStatus()
         }
     }
 
@@ -373,6 +385,7 @@ extension AppViewModel {
             async let providersTask = self.fetchProxyProvidersSummarySafely(client: client)
 
             let (resolvedGroups, providersResult) = try await (groupsTask, providersTask)
+            guard client === self.apiClient, !Task.isCancelled else { return }
             self.noteProxyProvidersAPIAvailability(error: providersResult.error)
             self.applyProxyGroupsResponse(resolvedGroups, proxyProviders: providersResult.providers)
         }
@@ -434,7 +447,7 @@ extension AppViewModel {
             }
             .map(\.element)
 
-        var delaySamples: [String: [Int]] = [:]
+        var delaySamples: [String: [ProxyDelaySample]] = [:]
         var nodeTypes: [String: String] = [:]
         for proxy in response.proxies.values {
             if proxy.all.isEmpty, let type = proxy.type.trimmedNonEmpty {
@@ -457,71 +470,10 @@ extension AppViewModel {
         }
 
         self.proxyGroups = groups
-        self.proxyDelaySamples = Self.mergeProxyDelaySamples(
-            api: delaySamples,
-            previous: self.proxyDelaySamples)
+        self.proxyDelaySamples = self.proxyDelaySamples.merging(delaySamples) { previous, api in
+            ProxyDelayHistory.merge(api: api, previous: previous)
+        }
         self.proxyNodeTypes = nodeTypes
-    }
-
-    private static func mergeProxyDelaySamples(
-        api: [String: [Int]],
-        previous: [String: [Int]]) -> [String: [Int]]
-    {
-        var merged = api
-        for (name, existing) in previous {
-            guard !existing.isEmpty else { continue }
-            guard let apiSamples = api[name], !apiSamples.isEmpty else {
-                merged[name] = Array(existing.suffix(ProxyDelayHistory.limit))
-                continue
-            }
-            merged[name] = Self.mergeDelaySeries(api: apiSamples, previous: existing)
-        }
-        return merged
-    }
-
-    private static func mergeDelaySeries(api: [Int], previous: [Int]) -> [Int] {
-        let limit = ProxyDelayHistory.limit
-
-        func overlap(from earlier: [Int], to later: [Int]) -> Int {
-            let maximum = min(earlier.count, later.count)
-            guard maximum > 0 else { return 0 }
-            for count in stride(from: maximum, through: 1, by: -1)
-                where earlier.suffix(count).elementsEqual(later.prefix(count))
-            {
-                return count
-            }
-            return 0
-        }
-
-        let previousFollowsAPI = overlap(from: api, to: previous)
-        let apiFollowsPrevious = overlap(from: previous, to: api)
-
-        if previousFollowsAPI > apiFollowsPrevious {
-            let chosen = previous.count > previousFollowsAPI ? previous : api
-            return Array(chosen.suffix(limit))
-        }
-        if apiFollowsPrevious > previousFollowsAPI {
-            let chosen = api.count > apiFollowsPrevious ? api : previous
-            return Array(chosen.suffix(limit))
-        }
-        if previousFollowsAPI > 0 {
-            let chosen = previous.count >= api.count ? previous : api
-            return Array(chosen.suffix(limit))
-        }
-
-        if previous.last == api.last {
-            let chosen = previous.count >= api.count ? previous : api
-            return Array(chosen.suffix(limit))
-        }
-
-        if previous.count >= api.count {
-            return Array(previous.suffix(limit))
-        }
-        var stitched = api
-        if let localLast = previous.last {
-            stitched.append(localLast)
-        }
-        return Array(stitched.suffix(limit))
     }
 
     func refreshConnections() async {
@@ -534,6 +486,7 @@ extension AppViewModel {
     }
 
     func refreshSystemProxyStatus() async {
+        guard !self.showsDashboard else { return }
         guard self.hasSystemProxyOpenIntent else {
             self.resetSystemProxyObservedState()
             return
@@ -541,6 +494,7 @@ extension AppViewModel {
 
         do {
             let enabled = try await readSystemProxyEnabledState()
+            guard !self.showsDashboard, self.coreActionState != .stopping, !Task.isCancelled else { return }
             isSystemProxyEnabled = enabled
             if enabled {
                 systemProxyActiveDisplay = try await readSystemProxyActiveDisplay()
@@ -598,15 +552,31 @@ extension AppViewModel {
 }
 
 extension AppViewModel {
-    func runRefresh(_ block: () async throws -> Void) async {
+    func runRefresh(isDashboardRefresh: Bool = false, _ block: () async throws -> Void) async {
+        guard !self.needsRemoteMachine, !Task.isCancelled else { return }
+        self.ensureAPIClient()
+        let client = self.apiClient
         do {
-            self.ensureAPIClient()
             try await block()
+            guard client === self.apiClient, !Task.isCancelled else { return }
+            if isDashboardRefresh {
+                if self.statusText != "Running" { self.statusText = "Running" }
+                if self.dashboardError != nil { self.dashboardError = nil }
+            }
             if self.apiStatus != .healthy {
                 self.apiStatus = .healthy
             }
             self.lastAPIRefreshErrorFingerprint = nil
         } catch {
+            guard client === self.apiClient, !Task.isCancelled else { return }
+            if isDashboardRefresh {
+                self.statusText = "Failed"
+                if case APIError.statusCode(401, _) = error {
+                    self.dashboardError = self.tr("ui.dashboard.auth_failed")
+                } else {
+                    self.dashboardError = self.tr("ui.dashboard.unavailable")
+                }
+            }
             if self.apiStatus != .degraded {
                 self.apiStatus = .degraded
             }

@@ -25,33 +25,21 @@ struct MenuBarHeaderView: TranslatingView {
                     guard let url = URL(string: "https://github.com/Sitoi/ClashBar") else { return }
                     self.openURL(url)
                 } label: {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
-                            .fill(nativeControlFill.opacity(T.Opacity.solid))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
-                                    .stroke(
-                                        nativeControlBorder.opacity(T.Opacity.solid),
-                                        lineWidth: T.stroke)
-                            }
-
-                        if let brandImage = BrandIcon.image {
-                            Image(nsImage: brandImage)
-                                .resizable()
-                                .interpolation(.high)
-                                .scaledToFit()
-                                .frame(width: self.headerLogoSize, height: self.headerLogoSize)
-                        } else {
-                            Image(systemName: "paperplane.fill")
-                                .renderingMode(.template)
-                                .symbolRenderingMode(.monochrome)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: self.headerLogoSize, height: self.headerLogoSize)
-                                .foregroundStyle(nativeAccent)
-                        }
+                    if let brandImage = BrandIcon.image {
+                        Image(nsImage: brandImage)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFit()
+                            .frame(width: self.headerLogoSize, height: self.headerLogoSize)
+                    } else {
+                        Image(systemName: "paperplane.fill")
+                            .renderingMode(.template)
+                            .symbolRenderingMode(.monochrome)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: self.headerLogoSize, height: self.headerLogoSize)
+                            .foregroundStyle(nativeAccent)
                     }
-                    .frame(width: self.headerLogoSize, height: self.headerLogoSize)
                 }
                 .buttonStyle(.plain)
                 .help(self.tr("ui.action.open_project_homepage"))
@@ -64,7 +52,7 @@ struct MenuBarHeaderView: TranslatingView {
 
                     HStack(spacing: T.space6) {
                         self.headerConnectionControl
-                        self.headerControllerWebUIButton
+                        if !self.appViewModel.needsRemoteMachine { self.headerControllerWebUIButton }
                         if self.appViewModel.isExternalControllerWildcardIPv4 {
                             self.headerControllerWarningIcon
                         }
@@ -83,31 +71,51 @@ struct MenuBarHeaderView: TranslatingView {
                     self.appViewModel.togglePinned()
                 }
 
-                self.compactTopIcon(
-                    "arrow.clockwise",
-                    label: self.appViewModel.primaryCoreActionLabel,
-                    toneOverride: nativeInfo)
-                {
-                    await self.appViewModel.performPrimaryCoreAction()
-                }
-                .disabled(self.appViewModel.isRemoteTarget || !self.appViewModel.isPrimaryCoreActionEnabled)
-                .opacity((self.appViewModel.isRemoteTarget || !self.appViewModel.isPrimaryCoreActionEnabled) ? 1 * 0.6 :
-                    1)
-
-                self.compactTopIcon(
-                    self.appViewModel.isRuntimeRunning ? "stop.circle" : "play.circle",
-                    label: self.appViewModel.isRuntimeRunning ? self.tr("ui.action.stop") : self
-                        .tr("app.primary.start"),
-                    toneOverride: self.appViewModel.isRuntimeRunning ? nativeWarning : nativePositive)
-                {
-                    if self.appViewModel.isRuntimeRunning {
-                        await self.appViewModel.stopCore()
-                    } else {
-                        await self.appViewModel.startCore(trigger: .manual)
+                if self.appViewModel.showsDashboard {
+                    self.compactTopIcon("server.rack", label: self.tr("ui.machine.manage"), toneOverride: nativeInfo) {
+                        self.showRemoteMachineManager = true
                     }
+                    .disabled(!self.appViewModel.canSwitchMachine)
+                    if self.appViewModel.isRemoteTarget {
+                        ForEach(RemoteCoreAction.allCases, id: \.self) { action in
+                            self.compactTopIcon(
+                                action.symbol,
+                                label: self.tr(action.titleKey),
+                                toneOverride: action == .restart ? self.nativeWarning : self.nativeInfo,
+                                isLoading: self.appViewModel.coreActionState == action.processingState)
+                            {
+                                self.appViewModel.requestRemoteCoreAction(action)
+                            }
+                            .help(self.tr(action.titleKey))
+                            .disabled(!self.appViewModel.canPerformRemoteCoreAction)
+                        }
+                    }
+                } else {
+                    self.compactTopIcon(
+                        "arrow.clockwise",
+                        label: self.appViewModel.primaryCoreActionLabel,
+                        toneOverride: nativeInfo)
+                    {
+                        await self.appViewModel.performPrimaryCoreAction()
+                    }
+                    .disabled(!self.appViewModel.isPrimaryCoreActionEnabled)
+                    .opacity(!self.appViewModel.isPrimaryCoreActionEnabled ? 0.6 : 1)
+
+                    self.compactTopIcon(
+                        self.appViewModel.isRuntimeRunning ? "stop.circle" : "play.circle",
+                        label: self.appViewModel.isRuntimeRunning ? self.tr("ui.action.stop") : self
+                            .tr("app.primary.start"),
+                        toneOverride: self.appViewModel.isRuntimeRunning ? nativeWarning : nativePositive)
+                    {
+                        if self.appViewModel.isRuntimeRunning {
+                            await self.appViewModel.stopCore()
+                        } else {
+                            await self.appViewModel.startCore(trigger: .manual)
+                        }
+                    }
+                    .disabled(self.appViewModel.isCoreActionProcessing)
+                    .opacity(self.appViewModel.isCoreActionProcessing ? 0.6 : 1)
                 }
-                .disabled(self.appViewModel.isRemoteTarget || self.appViewModel.isCoreActionProcessing)
-                .opacity((self.appViewModel.isRemoteTarget || self.appViewModel.isCoreActionProcessing) ? 0.6 : 1)
 
                 self.compactTopIcon("power", label: self.tr("ui.action.quit"), warning: true) {
                     await self.appViewModel.quitApp()
@@ -160,25 +168,27 @@ struct MenuBarHeaderView: TranslatingView {
                 .contentShape(Rectangle())
             },
             content: { dismiss in
-                self.headerPopoverSection(self.tr("ui.machine.local_label"))
-                AttachedPopoverMenuItem(
-                    title: self.tr("ui.machine.local"),
-                    leadingSymbol: "desktopcomputer",
-                    leadingTint: self.nativeInfo.opacity(T.Opacity.solid),
-                    selected: self.remoteMachineStore.activeTarget.isLocal,
-                    selectionIndicatorPlacement: .trailing)
-                {
-                    dismiss()
-                    guard !self.remoteMachineStore.activeTarget.isLocal else { return }
-                    self.isSwitchingMachine = true
-                    Task { @MainActor in
-                        await self.appViewModel.switchToMachineTarget(.local)
-                        self.isSwitchingMachine = false
+                if !self.appViewModel.isRemoteOnly {
+                    self.headerPopoverSection(self.tr("ui.machine.local_label"))
+                    AttachedPopoverMenuItem(
+                        title: self.tr("ui.machine.local"),
+                        leadingSymbol: "desktopcomputer",
+                        leadingTint: self.nativeInfo.opacity(T.Opacity.solid),
+                        selected: self.remoteMachineStore.activeTarget.isLocal,
+                        selectionIndicatorPlacement: .trailing)
+                    {
+                        dismiss()
+                        guard !self.remoteMachineStore.activeTarget.isLocal else { return }
+                        self.isSwitchingMachine = true
+                        Task { @MainActor in
+                            await self.appViewModel.switchToMachineTarget(.local)
+                            self.isSwitchingMachine = false
+                        }
                     }
                 }
 
                 if !self.remoteMachineStore.machines.isEmpty {
-                    AttachedPopoverMenuDivider()
+                    if !self.appViewModel.isRemoteOnly { AttachedPopoverMenuDivider() }
                     self.headerPopoverSection(self.tr("ui.machine.remote_label"))
                 }
 
@@ -203,7 +213,7 @@ struct MenuBarHeaderView: TranslatingView {
                     .disabled(!status.isConnected && !isSelected)
                 }
 
-                AttachedPopoverMenuDivider()
+                if !self.appViewModel.needsRemoteMachine { AttachedPopoverMenuDivider() }
                 AttachedPopoverMenuItem(
                     title: self.tr("ui.machine.manage"),
                     leadingSymbol: "slider.horizontal.3",
@@ -213,7 +223,8 @@ struct MenuBarHeaderView: TranslatingView {
                     self.showRemoteMachineManager = true
                 }
             })
-            .disabled(self.isSwitchingMachine)
+            .disabled(self.isSwitchingMachine || !self.appViewModel.canSwitchMachine)
+            .help(self.appViewModel.externalControllerDisplay)
     }
 
     var headerControllerWarningIcon: some View {
@@ -250,19 +261,14 @@ struct MenuBarHeaderView: TranslatingView {
             .textCase(.uppercase)
     }
 
-    var machineSwitcherStatus: MachineConnectionStatus? {
-        guard case let .remote(machine) = remoteMachineStore.activeTarget else { return nil }
-        return self.remoteMachineStore.statusFor(machine.id)
-    }
-
     var headerConnectionDisplayText: String {
-        self.appViewModel.externalControllerDisplay
+        if case let .remote(machine) = self.remoteMachineStore.activeTarget {
+            return machine.name
+        }
+        return self.appViewModel.isRemoteOnly
+            ? self.tr("ui.startup.dashboard")
+            : self.appViewModel.externalControllerDisplay
     }
 
-    var headerConnectionStatusTint: Color {
-        if let status = self.machineSwitcherStatus {
-            return self.machineStatusTint(status)
-        }
-        return self.statusColor
-    }
+    var headerConnectionStatusTint: Color { self.statusColor }
 }

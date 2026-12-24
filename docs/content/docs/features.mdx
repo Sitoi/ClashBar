@@ -77,8 +77,8 @@ description: ClashBar 全部主要能力一览，并链到对应使用说明。
 | 系统代理开关 | 写入 macOS 系统代理，指向当前 HTTP/SOCKS/混合端口 | [系统代理与 TUN](/docs/network-mode) |
 | 系统代理 Helper | 特权 helper 安装一次到系统目录，更新 app 不会使它失效 | [系统代理与 TUN](/docs/network-mode)、[常见问题](/docs/troubleshooting) |
 | 代理绕过列表 | 主机、域名、CIDR、`<local>` 等写入系统代理例外 | [系统代理与 TUN](/docs/network-mode)、[设置与维护](/docs/settings) |
-| TUN 模式 | 透明代理；需管理员授权与内核 setuid 权限；仅本地内核 | [系统代理与 TUN](/docs/network-mode) |
-| 远程目标下的系统代理提示 | 系统代理指向远程内核时提示确认可达 | [远程机器](/docs/remote-machine) |
+| TUN 模式 | 本机需管理员授权，远程通过控制器 API 开关和切换协议栈 | [系统代理与 TUN](/docs/network-mode) |
+| 远程模式 | 直接连接远程 API，无需本机内核或代理助手 | [远程机器](/docs/remote-machine) |
 
 ## Wi‑Fi 与配置自动切换（SSID 策略）
 
@@ -95,7 +95,8 @@ description: ClashBar 全部主要能力一览，并链到对应使用说明。
 | 本机 / 远程切换 | 控制目标在本机内核与已保存的远程 External Controller 之间切换 | [远程机器](/docs/remote-machine) |
 | 远程机器管理 | 添加、编辑、删除远程主机（名称、地址、端口、密钥） | [远程机器](/docs/remote-machine) |
 | 连接状态 | 探测远程可达性与版本信息 | [远程机器](/docs/remote-machine) |
-| 远程只读边界 | 远程模式下部分本机专属操作（如改配置文件、TUN）受限 | [远程机器](/docs/remote-machine) |
+| 远程内核操作 | 在顶部直接重载远程配置或重启远程内核 | [远程机器](/docs/remote-machine) |
+| 远程面板 | 共用节点、分流、连接、日志和设置五个标签页 | [远程机器](/docs/remote-machine) |
 
 ## 可观测性（流量与实时流）
 
@@ -134,7 +135,7 @@ description: ClashBar 全部主要能力一览，并链到对应使用说明。
 | 能力 | 说明 | 文档 |
 | --- | --- | --- |
 | 复制终端代理命令 | 导出当前代理环境变量命令，供当前终端会话使用 | [日常使用](/docs/daily-use) |
-| 复制当前端点命令 | 按当前控制端点（本机或远程）生成命令 | [日常使用](/docs/daily-use)、[远程机器](/docs/remote-machine) |
+| 复制当前端点命令 | 按本机当前控制端点生成命令 | [日常使用](/docs/daily-use)、[远程机器](/docs/remote-machine) |
 | 退出应用 | 面板头部退出 | — |
 
 ## 可观测性补充

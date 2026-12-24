@@ -93,9 +93,25 @@ extension AppViewModel {
         return needles.contains { lower.contains($0) }
     }
 
+    func confirmSwitchToRemoteMode() -> Bool {
+        self.runModalAlert(
+            style: .warning,
+            message: self.tr("ui.remote.confirm_switch"),
+            informative: self.tr("ui.remote.switch_warning"),
+            buttons: [self.tr("ui.action.cancel"), self.tr("ui.remote.switch")]) == .alertSecondButtonReturn
+    }
+
+    func chooseStartupMode() -> StartupMode {
+        let choice = self.runModalAlert(
+            style: .informational,
+            message: self.tr("ui.startup.title"),
+            informative: self.tr("ui.startup.description"),
+            buttons: [self.tr(StartupMode.local.titleKey), self.tr(StartupMode.dashboard.titleKey)])
+        return choice == .alertSecondButtonReturn ? .dashboard : .local
+    }
+
     func presentInitialNoCoreSetupGuideIfNeeded() {
-        guard self.shouldPresentInitialNoCoreSetupGuide() else { return }
-        guard !didPresentInitialNoCoreSetupGuide else { return }
+        guard self.shouldPresentInitialNoCoreSetupGuide(), !didPresentInitialNoCoreSetupGuide else { return }
 
         didPresentInitialNoCoreSetupGuide = true
         defaults.set(true, forKey: initialNoCoreSetupGuideShownKey)
@@ -111,8 +127,8 @@ extension AppViewModel {
     }
 
     func shouldPresentInitialNoCoreSetupGuide() -> Bool {
-        guard self.shouldDeferAutoStartForMissingManagedCore() else { return false }
-        guard !defaults.bool(forKey: initialNoCoreSetupGuideShownKey) else { return false }
+        guard !self.isRemoteOnly, self.shouldDeferAutoStartForMissingManagedCore(),
+              !defaults.bool(forKey: initialNoCoreSetupGuideShownKey) else { return false }
         return true
     }
 }

@@ -30,13 +30,26 @@ extension AppViewModel {
     func configureStreamCoordinator() {
         streamCoordinator.shouldReconnect = { [weak self] in
             guard let self else { return false }
+            if self.isRemoteTarget { return true }
             if self.networkReachabilityStatus == .offline {
                 return false
             }
-            return self.isRemoteTarget || self.processManager.isRunning
+            return !self.isRemoteOnly && self.processManager.isRunning
         }
         streamCoordinator.onDisconnect = { [weak self] key, message in
             guard let self else { return }
+            if self.isRemoteTarget {
+                switch key {
+                case StreamKind.traffic.key:
+                    self.resetPendingTrafficSnapshotState()
+                    self.traffic = TrafficSnapshot(up: 0, down: 0)
+                case StreamKind.memory.key: self.memory = MemorySnapshot(inuse: 0)
+                case StreamKind.connections.key:
+                    self.connectionsStore.connections = []
+                    self.connectionsStore.connectionsCount = 0
+                default: break
+                }
+            }
             let label = StreamKind.allCases.first(where: { $0.key == key })?.label ?? key
             self.appendLog(
                 level: "error", message: tr("log.stream.disconnected", tr(label), message))
@@ -158,6 +171,7 @@ extension AppViewModel {
     }
 
     func logsStreamLevelFilter() -> String? {
+        if self.isRemoteTarget { return self.remoteConfig?.logLevel?.trimmedNonEmpty }
         let runtimeLevel = self.logLevel.trimmed.lowercased()
         if ConfigLogLevel(rawValue: runtimeLevel) != nil {
             return runtimeLevel
@@ -169,8 +183,8 @@ extension AppViewModel {
     }
 
     func refreshLogsStreamLevelIfNeeded() {
-        guard self.webSocketTask(for: .logs) != nil else { return }
-        guard currentLogsStreamLevel != self.logsStreamLevelFilter() else { return }
+        guard self.webSocketTask(for: .logs) != nil,
+              currentLogsStreamLevel != self.logsStreamLevelFilter() else { return }
         self.startLogsStream()
     }
 
@@ -217,6 +231,10 @@ extension AppViewModel {
     }
 
     private func applyTrafficSnapshot(_ snapshot: TrafficSnapshot) {
+        // When the panel is closed, only the traffic stream can signal recovery.
+        if self.isRemoteTarget, !self.isPanelPresented, self.statusText == "Failed" {
+            self.statusText = "Running"
+        }
         self.traffic = snapshot
         self.appendTrafficHistory(up: snapshot.up, down: snapshot.down)
         guard self.isPanelPresented else { return }
@@ -231,13 +249,14 @@ extension AppViewModel {
     }
 
     private func applyConnectionsSnapshot(_ snapshot: ConnectionsSnapshot) {
-        let totalCount = snapshot.totalCount
+        let totalCount = snapshot.connections.count
         if connectionsStore.connectionsCount != totalCount {
             connectionsStore.connectionsCount = totalCount
         }
 
-        if connectionsStore.connections != snapshot.connections {
-            connectionsStore.connections = snapshot.connections
+        let retained = snapshot.retainedConnections(forDashboard: self.isRemoteTarget)
+        if connectionsStore.connections != retained {
+            connectionsStore.connections = retained
         }
     }
 
@@ -250,8 +269,7 @@ extension AppViewModel {
             kind: kind,
             makeWebSocket: makeWebSocket,
             onPayload: { [weak self] payload in
-                guard let self else { return }
-                guard let decoded = try? self.streamJSONDecoder.decode(Payload.self, from: payload)
+                guard let self, let decoded = try? self.streamJSONDecoder.decode(Payload.self, from: payload)
                 else {
                     return
                 }
@@ -280,7 +298,7 @@ extension AppViewModel {
 
         if let text = String(data: payload, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines),
-            !text.isEmpty
+           !text.isEmpty
         {
             return (level: "info", message: text)
         }

@@ -16,7 +16,7 @@ REQUIRE_MIHOMO_BINARY="${REQUIRE_MIHOMO_BINARY:-1}"
 BUNDLE_MIHOMO_BINARY="${BUNDLE_MIHOMO_BINARY:-1}"
 
 APP="$ROOT/dist/${APP_NAME}.app"
-HELPER_LABEL="com.clashbar.helper"
+HELPER_LABEL="com.clashbar.proxyhelper"
 HELPER_PLIST_SOURCE="$ROOT/Sources/ProxyHelper/LaunchDaemons/${HELPER_LABEL}.plist"
 
 cd "$ROOT"
@@ -282,8 +282,9 @@ PLIST
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 
 if command -v codesign >/dev/null 2>&1; then
-  codesign --force --sign "$CODESIGN_IDENTITY" "$APP/Contents/Library/HelperTools/$HELPER_LABEL"
+  codesign --force --identifier "$HELPER_LABEL" --sign "$CODESIGN_IDENTITY" "$APP/Contents/Library/HelperTools/$HELPER_LABEL"
   codesign --force --sign "$CODESIGN_IDENTITY" "$APP"
+  codesign --verify --strict -R="identifier \"$HELPER_LABEL\"" "$APP/Contents/Library/HelperTools/$HELPER_LABEL"
 fi
 
 echo "Built app: $APP"

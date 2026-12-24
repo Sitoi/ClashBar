@@ -58,6 +58,28 @@
 "ui.mode.global" = "全局";
 "ui.mode.direct" = "直连";
 
+"app.remote.local_stop_failed" = "本机 Mihomo 未能退出，暂未切换到远程模式。";
+"ui.startup.title" = "如何使用 ClashBar？";
+"ui.startup.description" = "本地模式可管理本机 Mihomo，也可以连接远程机器。远程模式通过 API 管理已有的 Mihomo，无需安装本地内核或代理助手。可随时在设置中切换。";
+"ui.startup.local" = "本地模式";
+"ui.startup.dashboard" = "远程模式";
+"ui.settings.app_mode" = "应用模式";
+"ui.remote.confirm_switch" = "切换到远程模式？";
+"ui.remote.switch_warning" = "ClashBar 会关闭本机正在运行的 Mihomo 进程，并关闭由 ClashBar 开启的系统代理。本机代理连接会中断。切回本地模式时将恢复之前的运行状态。";
+"ui.remote.switch" = "切换到远程模式";
+"ui.remote.missing_config" = "找不到之前的配置文件「%@」，本机 Mihomo 未启动。请重新选择配置文件。";
+"ui.remote.reload" = "重载远程配置";
+"ui.remote.restart" = "重启远程内核";
+"ui.remote.confirm_restart" = "重启「%@」上的 Mihomo？";
+"ui.remote.restart_warning" = "这会暂时中断该机器上的所有代理连接。";
+"ui.remote.reloaded" = "已重载远程配置";
+"ui.remote.reconnected" = "远程内核已重新连接";
+"ui.remote.failed" = "无法完成「%@」";
+"ui.remote.timeout" = "远程控制器暂未恢复，ClashBar 会继续尝试连接。";
+"ui.remote.unsupported" = "当前远程控制器不支持此操作。";
+"ui.dashboard.setup" = "添加远程 Mihomo 的 API 地址和密钥，即可切换节点、查看流量和管理连接。";
+"ui.dashboard.auth_failed" = "远程认证失败，请在机器管理中检查 API 密钥。";
+"ui.dashboard.unavailable" = "无法连接远程 API，请检查地址和网络。正在自动重试。";
 "ui.machine.local" = "本地";
 "ui.machine.manage" = "管理远程机器";
 "ui.machine.add" = "添加机器";
@@ -232,6 +254,7 @@
 "app.primary.restart" = "重启内核";
 "app.primary.start" = "启动内核";
 
+"app.settings.error.remote_port_mismatch" = "远程内核返回的 %@ 与填写的端口不一致，请检查端口是否可用。";
 "app.settings.error.port_range" = "%@ 端口必须在 0~65535";
 "app.settings.saved.ports" = "代理端口已保存";
 "app.settings.saved.ports_auto" = "代理端口已自动保存";
@@ -314,6 +337,7 @@
 "log.start.failed" = "启动内核失败: %@";
 "log.restart.failed" = "重启内核失败: %@";
 "log.network.offline_auto_stop" = "检测到网络断开，已停止内核；网络恢复后将自动启动。";
+"log.network.waiting_for_internet" = "网络已连接，等待外网可用后再启动内核。";
 "log.network.online_auto_start" = "检测到网络恢复，正在自动启动内核。";
 "log.ssid_strategy.monitor_failed" = "SSID 监听失败: %@";
 "log.ssid_strategy.authorization_required" = "SSID 策略需要定位权限，当前无法根据 Wi-Fi 自动切换配置。";

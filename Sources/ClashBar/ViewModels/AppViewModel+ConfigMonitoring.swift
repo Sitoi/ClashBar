@@ -1,10 +1,27 @@
 import Foundation
 
+struct ConfigFileSignature: Equatable {
+    let modifiedAt: Date?
+    let size: Int
+    let fileNumber: UInt64?
+
+    init(url: URL) {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)
+        self.modifiedAt = attributes?[.modificationDate] as? Date
+        self.size = attributes?[.size] as? Int ?? -1
+        self.fileNumber = attributes?[.systemFileNumber] as? UInt64
+    }
+
+    func isStable(at url: URL) -> Bool {
+        self.size > 0 && self == Self(url: url)
+    }
+}
+
 @MainActor
 extension AppViewModel {
     func startConfigDirectoryMonitoringIfNeeded() {
-        guard self.configDirectoryMonitor == nil else { return }
-        guard let directoryURL = self.ensureConfigDirectoryAvailable() else { return }
+        guard self.configDirectoryMonitor == nil,
+              let directoryURL = self.ensureConfigDirectoryAvailable() else { return }
 
         _ = self.configService.reloadConfigs()
         self.configFileSignatureSnapshot = Self.configFileSignatureSnapshot(for: self.configService.availableConfigs)
@@ -18,9 +35,13 @@ extension AppViewModel {
         }
     }
 
-    func syncConfigSignatureSnapshotToMonitorBaseline() {
-        guard self.configDirectoryMonitor != nil else { return }
-        self.configFileSignatureSnapshot = Self.configFileSignatureSnapshot(for: self.configService.availableConfigs)
+    func recordConfigWrite(to url: URL) {
+        guard let monitor = self.configDirectoryMonitor else { return }
+        self.configFileSignatureSnapshot[url.lastPathComponent] = ConfigFileSignature(url: url)
+        guard self.configService.selectedConfig == url else { return }
+        self.pendingConfigChangeRestart = false
+        monitor.updateSelectedFile(url)
+        self.scheduleConfigDirectoryRefresh()
     }
 
     func stopConfigDirectoryMonitoring() {
@@ -32,11 +53,11 @@ extension AppViewModel {
         self.pendingConfigChangeRestart = false
     }
 
-    private func scheduleConfigDirectoryRefresh(delayNanoseconds: UInt64 = 350_000_000) {
+    private func scheduleConfigDirectoryRefresh(delayNanoseconds: UInt64 = 1_000_000_000) {
+        guard !self.isRemoteOnly else { return }
         self.configDirectoryDebounceTask?.cancel()
         self.configDirectoryDebounceTask = Task { [weak self] in
             guard await (try? Task.sleep(nanoseconds: delayNanoseconds)) != nil else { return }
-            self?.configDirectoryDebounceTask = nil
             await self?.handleConfigDirectoryChangesIfNeeded()
         }
     }
@@ -87,29 +108,42 @@ extension AppViewModel {
             return
         }
 
+        // An in-place write may pause after truncating or extending the selected file.
+        if let selected = self.configService.selectedConfig {
+            guard let signature = scan.1[selected.lastPathComponent] else { return }
+            self.pendingConfigChangeRestart = true
+            guard await (try? Task.sleep(for: .milliseconds(500))) != nil else { return }
+            guard self.configService.selectedConfig == selected else {
+                self.pendingConfigChangeRestart = false
+                return
+            }
+            if signature.size <= 0, signature == ConfigFileSignature(url: selected) {
+                // A later write event will resume monitoring without polling a permanently empty file.
+                self.pendingConfigChangeRestart = false
+                return
+            }
+            guard signature.isStable(at: selected), !self.isCoreActionProcessing else {
+                self.scheduleConfigDirectoryRefresh()
+                return
+            }
+            guard self.isRuntimeRunning, !self.isRemoteTarget else {
+                self.pendingConfigChangeRestart = false
+                return
+            }
+        }
+        self.configDirectoryDebounceTask = nil
         self.pendingConfigChangeRestart = false
         self.appendLog(level: "info", message: self.tr("log.config.changed_restart"))
         await self.restartCore(trigger: .configSwitch)
     }
 
-    private nonisolated static func configFileSignatureSnapshot(for files: [URL]) -> [String: String] {
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
-        var snapshot: [String: String] = [:]
-
-        for fileURL in files {
-            let resolved = fileURL.resolvingSymlinksInPath()
-            let values = try? resolved.resourceValues(forKeys: keys)
-            let modifiedAt = values?.contentModificationDate?.timeIntervalSince1970 ?? 0
-            let size = values?.fileSize ?? -1
-            snapshot[fileURL.lastPathComponent] = "\(modifiedAt)-\(size)"
-        }
-
-        return snapshot
+    private nonisolated static func configFileSignatureSnapshot(for files: [URL]) -> [String: ConfigFileSignature] {
+        Dictionary(uniqueKeysWithValues: files.map { ($0.lastPathComponent, ConfigFileSignature(url: $0)) })
     }
 
     private func changedConfigFileNames(
-        previous: [String: String],
-        current: [String: String]) -> Set<String>
+        previous: [String: ConfigFileSignature],
+        current: [String: ConfigFileSignature]) -> Set<String>
     {
         let allNames = Set(previous.keys).union(current.keys)
         return Set(allNames.filter { previous[$0] != current[$0] })

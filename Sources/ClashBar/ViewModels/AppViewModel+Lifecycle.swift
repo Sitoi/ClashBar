@@ -18,8 +18,7 @@ extension AppViewModel {
     }
 
     func startCore(trigger: StartTrigger = .manual) async {
-        guard !self.isRemoteTarget else { return }
-        guard !isCoreActionProcessing else { return }
+        guard !self.showsDashboard, !isCoreActionProcessing else { return }
         if trigger == .manual {
             shouldResumeCoreAfterNetworkRecovery = false
         }
@@ -89,8 +88,7 @@ extension AppViewModel {
     }
 
     func stopCore(trigger: StopTrigger = .manual) async {
-        guard !self.isRemoteTarget else { return }
-        guard !isCoreActionProcessing else { return }
+        guard !self.showsDashboard, !isCoreActionProcessing else { return }
         if trigger == .manual {
             shouldResumeCoreAfterNetworkRecovery = false
         }
@@ -112,8 +110,7 @@ extension AppViewModel {
     }
 
     func restartCore(trigger: ProviderRefreshTrigger = .restart) async {
-        guard !self.isRemoteTarget else { return }
-        guard !isCoreActionProcessing else { return }
+        guard !self.showsDashboard, !isCoreActionProcessing else { return }
         coreActionState = .restarting
         defer { coreActionState = .idle }
         preserveLocalSettingsOnNextSync = true
@@ -194,34 +191,41 @@ extension AppViewModel {
 
     func shutdownForTermination() {
         self.prepareForTermination()
+        guard self.hasStartedLocalSession, !self.isRemoteOnly else { return }
         self.systemProxyService.clearBlocking(timeout: 2.0)
         if processManager.isRunning {
             self.processManager.stopImmediately()
         }
     }
 
-    func cancelOwnedTasks() {
-        self.shouldResumeCoreAfterNetworkRecovery = false
+    func suspendLocalMonitoring() {
         self.stopNetworkReachabilityMonitoring()
         self.stopConfigDirectoryMonitoring()
-        self.cancelDeferredEditableSettingsOverlaySync()
-        self.cancelProviderRefresh(reason: "quit requested")
-        self.cancelPolling()
         self.stopRemoteConfigAutoUpdateTask()
         self.stopRemoteConfigMenuRefreshTimer()
-        self.streamCoordinator.cancelAll()
-        self.remoteMachineStore.stopPeriodicConnectivityChecks()
         self.ssidStrategyApplyTask?.cancel()
         self.ssidStrategyApplyTask = nil
         self.ssidMonitorService.stop()
+        self.isSSIDStrategyMonitoring = false
+        self.autoStartTask?.cancel()
+        self.autoStartTask = nil
+    }
+
+    func cancelOwnedTasks() {
+        self.suspendLocalMonitoring()
+        self.cancelDeferredEditableSettingsOverlaySync()
+        self.cancelProviderRefresh(reason: "quit requested")
+        self.cancelPolling()
+        self.streamCoordinator.cancelAll()
+        self.remoteMachineStore.stopPeriodicConnectivityChecks()
         self.trafficDecodeTask?.cancel()
         self.trafficDecodeTask = nil
         self.mihomoLogFlushTask?.cancel()
         self.mihomoLogFlushTask = nil
+        self.startupLatencyTask?.cancel()
+        self.startupLatencyTask = nil
         self.startupRefreshTask?.cancel()
         self.startupRefreshTask = nil
-        self.autoStartTask?.cancel()
-        self.autoStartTask = nil
         self.proxyPortsAutoSaveTask?.cancel()
         self.proxyPortsAutoSaveTask = nil
         self.settingsFeedbackClearTask?.cancel()
@@ -233,7 +237,9 @@ extension AppViewModel {
     }
 
     private func prepareForTermination() {
-        self.defaults.set(self.isSystemProxyEnabled, forKey: self.systemProxyEnabledOnQuitKey)
+        if self.hasStartedLocalSession, !self.isRemoteOnly {
+            self.defaults.set(self.isSystemProxyEnabled, forKey: self.systemProxyEnabledOnQuitKey)
+        }
         self.cancelOwnedTasks()
         self.flushPendingMihomoLogsIfNeeded()
         self.clashbarLogStore?.flush()
@@ -263,7 +269,13 @@ extension AppViewModel {
             return true
         }
 
-        self.handleConfigValidationFailure(configPath: configPath, details: details)
+        if details.contains("configuration file"), details.contains("is empty") {
+            guard await (try? Task.sleep(for: .milliseconds(500))) != nil else { return false }
+            guard let retry = await self.configValidationFailureDetails(configPath: configPath) else { return true }
+            self.handleConfigValidationFailure(configPath: configPath, details: retry)
+        } else {
+            self.handleConfigValidationFailure(configPath: configPath, details: details)
+        }
         return false
     }
 
@@ -284,9 +296,7 @@ extension AppViewModel {
     }
 
     func restartCoreIfNeededForConfigSwitch(previousPath: String?, nextPath: String?) async {
-        guard let nextPath else { return }
-        guard previousPath != nextPath else { return }
-        guard processManager.isRunning else { return }
+        guard let nextPath, previousPath != nextPath, processManager.isRunning else { return }
 
         pendingConfigSwitchOverlaySettings = currentEditableSettingsSnapshot()
         preserveLocalSettingsOnNextSync = true
@@ -339,6 +349,7 @@ extension AppViewModel {
             await self.refreshProxyGroupsAfterRestart()
         }
 
+        await self.restoreLocalSelectionsIfNeeded()
         scheduleSystemProxyStartupPostflight(
             refreshStatusBeforeOverlay: options.refreshSystemProxyBeforeOverlay,
             refreshStatusAfterBootstrap: options.refreshSystemProxyAfterBootstrap)
@@ -349,7 +360,9 @@ extension AppViewModel {
         enforceNetworkManagedCorePolicyIfNeeded()
 
         if options.autoTestGroupLatencies {
-            Task { [weak self] in
+            self.startupLatencyTask?.cancel()
+            self.startupLatencyTask = Task { [weak self] in
+                guard !Task.isCancelled else { return }
                 await self?.refreshAllGroupLatencies()
             }
         }
@@ -358,8 +371,7 @@ extension AppViewModel {
     private func overlayApplyingPendingCoreFeatureRecovery(_ overlay: EditableSettingsSnapshot)
         -> EditableSettingsSnapshot
     {
-        guard let recovery = self.pendingCoreFeatureRecoveryState else { return overlay }
-        guard recovery.tunEnabled else { return overlay }
+        guard let recovery = self.pendingCoreFeatureRecoveryState, recovery.tunEnabled else { return overlay }
         return overlay.withTunEnabled(true)
     }
 
@@ -437,8 +449,7 @@ extension AppViewModel {
     func seedCoreFeatureRecoveryFromPersistedQuitState() {
         let wasSystemProxyEnabled = defaults.bool(forKey: systemProxyEnabledOnQuitKey)
         defaults.removeObject(forKey: systemProxyEnabledOnQuitKey)
-        guard wasSystemProxyEnabled else { return }
-        guard pendingCoreFeatureRecoveryState == nil else { return }
+        guard wasSystemProxyEnabled, pendingCoreFeatureRecoveryState == nil else { return }
         pendingCoreFeatureRecoveryState = CoreFeatureRecoveryState(
             systemProxyEnabled: true,
             tunEnabled: false)

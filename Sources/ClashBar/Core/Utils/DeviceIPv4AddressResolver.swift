@@ -44,10 +44,7 @@ enum DeviceIPv4AddressResolver {
             }
 
             let addressBytes = hostBuffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:))
-            guard let address = String(bytes: addressBytes, encoding: .utf8) else {
-                continue
-            }
-            guard !address.hasPrefix("169.254.") else {
+            guard let address = String(bytes: addressBytes, encoding: .utf8), !address.hasPrefix("169.254.") else {
                 continue
             }
 

@@ -14,8 +14,7 @@ enum TunModeError: LocalizedError {
 @MainActor
 extension AppViewModel {
     func toggleTunMode(_ enabled: Bool) async {
-        guard !isTunSyncing else { return }
-        guard enabled != isTunEnabled else { return }
+        guard self.isTunToggleEnabled, enabled != isTunEnabled else { return }
 
         isTunSyncing = true
         defer { isTunSyncing = false }
@@ -25,7 +24,7 @@ extension AppViewModel {
                 try await self.ensureTunPermissions(requestIfMissing: true)
             }
 
-            guard self.isRemoteTarget || self.isRuntimeRunning else { return }
+            guard self.isRuntimeRunning else { return }
             try await self.patchTunConfig(enable: enabled)
 
             let config = try await fetchRuntimeConfigSnapshot()
@@ -60,7 +59,7 @@ extension AppViewModel {
     }
 
     func selectTunStack(_ stack: String) async {
-        guard !isTunSyncing else { return }
+        guard self.isTunToggleEnabled else { return }
 
         if stack.caseInsensitiveCompare("mips") == .orderedSame, !self.isMipsStackSupported {
             let detail = tr("app.tun.mips_requires_upgrade", Self.mipsStackMinimumCoreVersion)
@@ -84,7 +83,7 @@ extension AppViewModel {
             if !self.isRemoteTarget {
                 try await self.ensureTunPermissions(requestIfMissing: true)
             }
-            guard self.isRemoteTarget || self.isRuntimeRunning else { return }
+            guard self.isRuntimeRunning else { return }
 
             try await self.patchTunConfig(enable: true, stack: stack)
 
@@ -93,9 +92,7 @@ extension AppViewModel {
             persistEditableSettingsSnapshot()
 
             if isTunEnabled {
-                if !self.isRemoteTarget {
-                    defaults.set(stack, forKey: tunStackKey)
-                }
+                if !self.isRemoteTarget { defaults.set(stack, forKey: tunStackKey) }
                 appendLog(level: "info", message: tr("log.tun.stack_changed", stack))
             } else {
                 appendLog(
@@ -200,8 +197,7 @@ extension AppViewModel {
     }
 
     func verifyTunAfterOverlayIfNeeded(overlay: EditableSettingsSnapshot) async {
-        guard overlay.tunEnabled, isRuntimeRunning else { return }
-        guard pendingCoreFeatureRecoveryState == nil else { return }
+        guard overlay.tunEnabled, isRuntimeRunning, pendingCoreFeatureRecoveryState == nil else { return }
 
         do {
             let config = try await fetchRuntimeConfigSnapshot()
@@ -222,7 +218,7 @@ extension AppViewModel {
     }
 
     func applyTunRuntimeChange(enabled: Bool) async throws {
-        guard self.isRemoteTarget || self.isRuntimeRunning else { return }
+        guard !self.showsDashboard, self.isRuntimeRunning else { return }
         try await self.patchTunConfig(enable: enabled)
         try await self.verifyTunRuntimeState(expectedEnabled: enabled)
     }
@@ -241,7 +237,7 @@ extension AppViewModel {
 
         if let stack {
             tunBody["stack"] = .string(stack)
-        } else if enable, let preferred = await self.preferredTunStack() {
+        } else if enable, !self.isRemoteTarget, let preferred = await self.preferredTunStack() {
             tunBody["stack"] = .string(preferred)
         }
 
@@ -249,6 +245,7 @@ extension AppViewModel {
     }
 
     func preferredTunStack() async -> String? {
+        if let stack = self.restoringLocalSession?.tunStack { return stack }
         if !self.isRemoteTarget, let saved = defaults.string(forKey: tunStackKey)?.trimmedNonEmpty {
             return saved
         }
@@ -260,8 +257,8 @@ extension AppViewModel {
 
         do {
             let config = try await fetchRuntimeConfigSnapshot()
-            guard config.tunEnabled == true, let stack = await self.preferredTunStack() else { return }
-            guard config.tun?.stack?.caseInsensitiveCompare(stack) != .orderedSame else { return }
+            guard config.tunEnabled == true, let stack = await self.preferredTunStack(),
+                  config.tun?.stack?.caseInsensitiveCompare(stack) != .orderedSame else { return }
 
             let client = try clientOrThrow()
             try await client.requestNoResponse(.patchConfigs(body: ["tun": .object(["stack": .string(stack)])]))

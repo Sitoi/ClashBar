@@ -7,13 +7,13 @@ extension AppViewModel {
         if let managedProcess = self.processManager as? MihomoProcessManager {
             managedProcess.onLog = { [weak self] line in
                 Task { @MainActor in
-                    guard self?.isRemoteTarget != true else { return }
+                    guard self?.showsDashboard != true else { return }
                     self?.appendMihomoLog(level: "info", message: line)
                 }
             }
             managedProcess.onTermination = { [weak self] code in
                 Task { @MainActor in
-                    guard self?.isRemoteTarget != true else { return }
+                    guard self?.showsDashboard != true else { return }
                     let message = self?.tr("log.process.terminated", code) ?? ""
                     self?.statusText = "Failed"
                     self?.apiStatus = .failed
@@ -44,38 +44,69 @@ extension AppViewModel {
 
     func start() {
         guard !self.didStart else { return }
+        if self.remoteMachineStore.startupMode == nil {
+            // Existing installations retain local startup, including unattended login launches.
+            let hasLocalSetup = self.defaults.string(forKey: self.selectedConfigKey) != nil
+                || self.defaults.string(forKey: self.lastSuccessfulConfigPathKey) != nil || self.autoStartCore
+            self.remoteMachineStore.startupMode = hasLocalSetup ? .local : self.chooseStartupMode()
+        }
+        self.isRemoteOnly = self.remoteMachineStore.startupMode == .dashboard
         self.didStart = true
+        if self.isRemoteOnly {
+            self.activateRemoteDashboard(self.remoteMachineStore.dashboardMachine)
+            return
+        }
+        self.startLocalSession()
+    }
+
+    func startLocalSession() {
+        self.hasStartedLocalSession = true
+        self.remoteMachineStore.resetActiveTarget()
+        self.configureManagedProcessCallbacks()
         self.bootstrapDirectoriesAndLogs()
         self.performDeferredInitialization()
     }
 
     private func performDeferredInitialization() {
         restoreSavedConfigDirectory()
-        restoreLastSuccessfulConfigIfAvailable()
+        if let name = self.restoringLocalSession?.configName {
+            if let file = self.configService.availableConfigs.first(where: { $0.lastPathComponent == name }) {
+                self.configService.selectConfig(file)
+                self.syncSelectedConfigSelection(file)
+            }
+        } else {
+            self.restoreLastSuccessfulConfigIfAvailable()
+        }
         self.remoteConfigSubscriptions = loadPersistedRemoteConfigSubscriptions()
         pruneRemoteConfigSubscriptionsIfNeeded()
         restartRemoteConfigBackgroundTasksIfNeeded()
         self.ssidStrategyRules = loadPersistedSSIDStrategyRules()
         self.pruneSSIDStrategyRulesIfNeeded()
-        self.remoteMachineStore.resetActiveTarget()
         if let configPath = self.configService.selectedConfig?.path {
             _ = self.applyExternalControllerFromSelectedConfigFile(configPath: configPath)
         } else {
             self.refreshControllerUIURL()
         }
-        if let persisted = loadPersistedEditableSettingsSnapshot() {
+        if let persisted = self.restoringLocalSession?.settings ?? self.loadPersistedEditableSettingsSnapshot() {
             applyEditableSettingsSnapshotToUI(persisted)
             self.preserveLocalSettingsOnNextSync = true
-            self.pendingAppLaunchOverlaySettings = persisted
+            if self.restoringLocalSession == nil { self.pendingAppLaunchOverlaySettings = persisted }
         }
         let persistedSystemProxyExceptions = loadPersistedSystemProxyExceptions() ?? Self.defaultSystemProxyExceptions
         self.replaceSystemProxyExceptionsDraft(with: persistedSystemProxyExceptions)
         self.lastSavedSystemProxyExceptions = self.normalizedSystemProxyExceptionValues(persistedSystemProxyExceptions)
 
+        self.startConfigDirectoryMonitoringIfNeeded()
+        self.updateNetworkReachabilityMonitoringState()
+        self.refreshMenuBarDisplaySnapshotIfNeeded()
+        guard self.restoringLocalSession == nil else { return }
+
         self.startupRefreshTask = Task { [weak self] in
             guard let self else { return }
             await self.refreshFromAPI(includeSlowCalls: true)
+            guard !Task.isCancelled, !self.showsDashboard else { return }
             await self.applyPendingAppLaunchSettingsOverlayIfNeeded()
+            guard !Task.isCancelled, !self.showsDashboard else { return }
             self.seedCoreFeatureRecoveryFromPersistedQuitState()
             if self.hasSystemProxyOpenIntent {
                 await self.refreshSystemProxyHelperStatus()
@@ -87,18 +118,13 @@ extension AppViewModel {
             }
         }
 
-        self.startConfigDirectoryMonitoringIfNeeded()
-        if self.autoStartCore {
-            if !self.shouldDeferAutoStartForMissingManagedCore() {
-                self.autoStartTask = Task { [weak self] in
-                    await self?.attemptAutoStartIfNeeded()
-                }
+        if self.autoStartCore, !self.shouldDeferAutoStartForMissingManagedCore() {
+            self.autoStartTask = Task { [weak self] in
+                await self?.attemptAutoStartIfNeeded()
             }
         }
 
         self.refreshSSIDStrategyState(requestAuthorizationIfNeeded: self.ssidStrategyEnabled)
-        self.updateNetworkReachabilityMonitoringState()
-        self.refreshMenuBarDisplaySnapshotIfNeeded()
     }
 }
 

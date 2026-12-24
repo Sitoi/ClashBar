@@ -1,5 +1,23 @@
 import Foundation
 
+enum ProxyPortKey: String, CaseIterable {
+    case http = "port"
+    case socks = "socks-port"
+    case mixed = "mixed-port"
+    case redir = "redir-port"
+    case tproxy = "tproxy-port"
+
+    func value(in config: ConfigSnapshot) -> Int? {
+        switch self {
+        case .http: config.port
+        case .socks: config.socksPort
+        case .mixed: config.mixedPort
+        case .redir: config.redirPort
+        case .tproxy: config.tproxyPort
+        }
+    }
+}
+
 struct SettingsPortField: Equatable {
     let key: String
     let value: String
@@ -29,6 +47,7 @@ enum CoreActionState {
     case starting
     case stopping
     case restarting
+    case reloading
 }
 
 enum CoreUpgradeState: Equatable {

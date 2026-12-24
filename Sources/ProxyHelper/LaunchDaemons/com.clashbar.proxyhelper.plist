@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.clashbar.helper</string>
+    <string>com.clashbar.proxyhelper</string>
     <key>MachServices</key>
     <dict>
-        <key>com.clashbar.helper</key>
+        <key>com.clashbar.proxyhelper</key>
         <true/>
     </dict>
     <key>Program</key>
-    <string>/Library/PrivilegedHelperTools/com.clashbar.helper</string>
+    <string>/Library/PrivilegedHelperTools/com.clashbar.proxyhelper</string>
 </dict>
 </plist>

@@ -148,3 +148,87 @@ struct TrafficSparklineView: View {
         case down
     }
 }
+
+struct TrafficOverviewView: View {
+    @EnvironmentObject var trafficStore: TrafficStore
+    @EnvironmentObject var connectionsStore: ConnectionsStore
+
+    var body: some View {
+        let sparklineHeight: CGFloat = 64
+        let sparklineHorizontalInset = T.space4
+
+        return ZStack {
+            TrafficSparklineView(
+                upValues: self.trafficStore.trafficHistoryUp,
+                downValues: self.trafficStore.trafficHistoryDown)
+                .frame(height: sparklineHeight)
+                .padding(.horizontal, sparklineHorizontalInset)
+
+            VStack(spacing: 0) {
+                HStack(spacing: T.space6) {
+                    self.cornerMetric(
+                        symbol: "link",
+                        value: "\(self.connectionsStore.connectionsCount)",
+                        color: nativeIndigo)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    self.cornerMetric(
+                        symbol: "arrow.up.circle",
+                        value: ValueFormatter.speedAndTotal(
+                            rate: self.trafficStore.traffic.up,
+                            total: self.trafficStore.displayUpTotal),
+                        color: nativeInfo,
+                        iconTrailing: true)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+
+                Spacer(minLength: 0)
+
+                HStack(spacing: T.space6) {
+                    self.cornerMetric(
+                        symbol: "memorychip",
+                        value: ValueFormatter.bytesInteger(self.trafficStore.memory.inuse),
+                        color: nativeTeal)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    self.cornerMetric(
+                        symbol: "arrow.down.circle",
+                        value: ValueFormatter.speedAndTotal(
+                            rate: self.trafficStore.traffic.down,
+                            total: self.trafficStore.displayDownTotal),
+                        color: nativePositive.opacity(T.Opacity.solid),
+                        iconTrailing: true)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+            }
+            .padding(.horizontal, T.space4)
+            .padding(.vertical, T.space2)
+        }
+        .frame(height: sparklineHeight)
+        .padding(.top, T.space2)
+    }
+
+    func cornerMetric(
+        symbol: String,
+        value: String,
+        color: Color,
+        iconTrailing: Bool = false) -> some View
+    {
+        let icon = Image(systemName: symbol)
+            .font(.app(size: T.FontSize.caption, weight: .semibold))
+            .foregroundStyle(color)
+        let text = Text(value)
+            .font(.app(size: T.FontSize.body, weight: .regular))
+            .foregroundStyle(nativeSecondaryLabel)
+            .lineLimit(1)
+            .minimumScaleFactor(T.minimumScale)
+
+        return HStack(spacing: iconTrailing ? T.space1 : T.space2) {
+            if iconTrailing {
+                text; icon
+            } else {
+                icon; text
+            }
+        }
+    }
+}

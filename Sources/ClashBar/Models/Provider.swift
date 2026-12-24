@@ -103,7 +103,7 @@ struct ProviderSubscriptionInfo: Decodable, Equatable {
 struct ProviderProxyNode: Decodable, Equatable {
     let name: String
     let type: String?
-    let delayHistory: [Int]
+    let delayHistory: [ProxyDelaySample]
 
     private enum CodingKeys: String, CodingKey {
         case name
@@ -111,7 +111,7 @@ struct ProviderProxyNode: Decodable, Equatable {
         case history
     }
 
-    init(name: String, type: String? = nil, delayHistory: [Int] = []) {
+    init(name: String, type: String? = nil, delayHistory: [ProxyDelaySample] = []) {
         self.name = name
         self.type = type
         self.delayHistory = delayHistory
@@ -122,18 +122,5 @@ struct ProviderProxyNode: Decodable, Equatable {
         self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? "-"
         self.type = try container.decodeIfPresent(String.self, forKey: .type)
         self.delayHistory = container.decodeDelayHistory(forKey: .history)
-    }
-}
-
-struct FlexibleDelayHistoryEntry: Decodable, Equatable {
-    let delay: Int?
-
-    private enum CodingKeys: String, CodingKey {
-        case delay
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.delay = container.decodeFlexibleInt(forKey: .delay)
     }
 }

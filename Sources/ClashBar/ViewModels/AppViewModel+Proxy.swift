@@ -9,6 +9,7 @@ extension AppViewModel {
         modeSwitchInFlight = true
         defer { modeSwitchInFlight = false }
 
+        let machine = self.remoteMachineStore.activeTarget
         let previous = currentMode
         currentMode = target
         persistEditableSettingsSnapshot()
@@ -17,6 +18,7 @@ extension AppViewModel {
             try await self.clientOrThrow()
                 .requestNoResponse(.patchConfigs(body: ["mode": .string(target.rawValue)]))
         } catch {
+            guard machine == self.remoteMachineStore.activeTarget else { return }
             currentMode = previous
             persistEditableSettingsSnapshot()
             appendLog(
@@ -29,6 +31,7 @@ extension AppViewModel {
     }
 
     func toggleSystemProxy(_ enabled: Bool) async {
+        guard !self.showsDashboard, !self.isCoreActionProcessing else { return }
         isProxySyncing = true
         self.systemProxyEnableIntentInFlight = enabled
         self.clearSystemProxyOpenFailureHint()
@@ -132,15 +135,26 @@ extension AppViewModel {
     }
 
     func refreshGroupLatency(_ group: ProxyGroup) async {
+        guard !Task.isCancelled else { return }
         groupLatencyLoading.insert(group.name)
         defer { groupLatencyLoading.remove(group.name) }
 
         let testURL = group.testUrl?.trimmedNonEmpty ?? defaultHealthcheckURL
         let timeout = group.timeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultHealthcheckTimeoutMilliseconds
         await runRefresh {
-            let response: GroupDelayMeasurement = try await self.clientOrThrow().request(
-                .groupDelay(name: group.name, url: testURL, timeout: timeout))
-            self.applyMeasuredNodeDelays(response.values)
+            let client = try self.clientOrThrow()
+            let start = Date()
+            var delays: [String: Int] = [:]
+            do {
+                let response: GroupDelayMeasurement = try await client.request(
+                    .groupDelay(name: group.name, url: testURL, timeout: timeout))
+                delays = response.values
+            } catch {
+                guard ProxyDelayHistory.isTestFailure(error) else { throw error }
+            }
+            guard client === self.apiClient, !Task.isCancelled else { return }
+            self.applyMeasuredNodeDelays(group.measuredDelays(delays), startedAt: start)
+            await self.refreshProxyGroups()
         }
     }
 
@@ -176,20 +190,30 @@ extension AppViewModel {
         let timeout = proxyGroup?.timeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultHealthcheckTimeoutMilliseconds
 
         await runRefresh {
-            let response: DelayMeasurement = try await self.clientOrThrow().request(
-                .proxyDelay(name: node, url: testURL, timeout: timeout))
-            guard let value = response.value else { return }
-            self.applyMeasuredNodeDelays([node: value])
+            let client = try self.clientOrThrow()
+            let start = Date()
+            let value: Int
+            do {
+                let response: DelayMeasurement = try await client.request(
+                    .proxyDelay(name: node, url: testURL, timeout: timeout))
+                value = response.value ?? 0
+            } catch {
+                guard ProxyDelayHistory.isTestFailure(error) else { throw error }
+                value = 0
+            }
+            guard client === self.apiClient, !Task.isCancelled else { return }
+            self.applyMeasuredNodeDelays([node: value], startedAt: start)
         }
     }
 
-    private func applyMeasuredNodeDelays(_ delays: [String: Int]) {
+    private func applyMeasuredNodeDelays(_ delays: [String: Int], startedAt: Date) {
         guard !delays.isEmpty else { return }
 
+        let now = Date()
         var samples = self.proxyDelaySamples
         for (name, delay) in delays {
             var series = samples[name] ?? []
-            series.append(delay)
+            series.append(ProxyDelaySample(delay: delay, time: now, startedAt: startedAt))
             if series.count > ProxyDelayHistory.limit {
                 series = Array(series.suffix(ProxyDelayHistory.limit))
             }
@@ -217,13 +241,13 @@ extension AppViewModel {
     func delaySamples(group: String, node: String, fallbackToGroupHistory: Bool = false) -> [Int] {
         for name in self.proxySelectionChain(startingAt: node).reversed() {
             if let samples = self.proxyDelaySamples[name], !samples.isEmpty {
-                return samples
+                return samples.map(\.delay)
             }
         }
         if fallbackToGroupHistory {
             for name in self.proxySelectionChain(startingAt: group).reversed() {
                 if let samples = self.proxyDelaySamples[name], !samples.isEmpty {
-                    return samples
+                    return samples.map(\.delay)
                 }
             }
         }
@@ -260,10 +284,7 @@ extension AppViewModel {
         }
 
         let configuredHost = self.controllerHost(from: self.localExternalControllerDisplay) ?? self.controllerHost()
-        guard self.settingsAllowLan else {
-            return configuredHost
-        }
-        guard self.shouldUseCurrentDeviceIPv4ForProxyCommand(host: configuredHost) else {
+        guard self.settingsAllowLan, self.shouldUseCurrentDeviceIPv4ForProxyCommand(host: configuredHost) else {
             return configuredHost
         }
 

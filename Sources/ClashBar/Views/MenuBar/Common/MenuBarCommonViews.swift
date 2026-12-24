@@ -62,7 +62,7 @@ extension MenuBarRootView {
                         url: mihomoRepositoryURL,
                         iconSystemName: mihomoSymbol)
 
-                    self.footerCoreUpgradeControl
+                    if !self.appViewModel.showsDashboard { self.footerCoreUpgradeControl }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1)

@@ -1,3 +1,36 @@
+## v0.3.7
+
+![macOS](https://img.shields.io/badge/macOS-Supported-000000?style=flat-square&logo=apple) ![Version](https://img.shields.io/badge/Release-v0.3.7-10B981?style=flat-square) ![Core](https://img.shields.io/badge/Core-Mihomo-6366f1?style=flat-square)
+
+> 本次更新新增 **远程模式**。如果 Mihomo 运行在路由器、服务器或另一台电脑上，只需填写控制器 API 地址和密钥，就能从 Mac 菜单栏切换节点、查看实时流量和管理连接，无需在本机安装内核。切回本地模式时，ClashBar 会恢复切换前的运行状态。本次更新还改进了系统代理助手的升级迁移，修复了测速超时仍显示旧延迟、断网后内核过早启动，以及更新订阅或内核后设置被重置等问题。
+
+### 📝 更新日志 (Changelog)
+
+**✨ 新增功能 (New Features)**
+
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **应用内远程模式**　首次启动可选择本地或远程模式，之后可在「设置 → 应用模式」切换。远程模式沿用原有面板，自动连接上次使用的机器，隐藏本机系统代理、配置文件和内核启停等操作。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **远程监控与连接管理**　实时查看上下行速度、累计流量、内存占用和活动连接，支持搜索、筛选、关闭单条或全部连接，也可查看分流规则和实时日志。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **远程代理设置**　可直接测速、切换节点和代理模式，修改远端代理端口、开关 TUN 和切换协议栈。端口仅提交改动项，保存后会重新读取远端配置确认结果。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **重载远程配置与重启远程内核**　面板顶部提供两个独立按钮，分别支持 `⌘R` 和 `⌘⇧R`。重载时由远端读取自己的配置文件。重启前会显示目标机器名称供确认，控制器恢复后自动刷新数据。
+- ![Feature](https://img.shields.io/badge/Feature-10B981?style=flat-square) **切回本地自动恢复**　确认切到远程模式后，ClashBar 会关闭自己启用的系统代理并停止自己启动的本机 Mihomo。切回时，原先运行的内核会使用原配置自动启动，恢复代理模式、端口、TUN、系统代理和仍可用的手选节点。原先已停止的内核保持停止。
+
+**🚀 优化改进 (Improvements)**
+
+- ![Optimize](https://img.shields.io/badge/Optimize-3B82F6?style=flat-square) **临时查看远程机器**　在本地模式下，从面板顶部切换机器即可保留本机内核运行。切换目标时会清理旧连接、日志和测速任务，避免不同机器的数据混在一起。
+- ![Optimize](https://img.shields.io/badge/Optimize-3B82F6?style=flat-square) **大连接列表支持**　远程模式可搜索和筛选完整连接列表，取消本地模式的 120 条保留上限。WebSocket 单条消息上限提升至 4 MiB，减少连接较多时的数据中断。
+- ![Optimize](https://img.shields.io/badge/Optimize-3B82F6?style=flat-square) **系统代理助手迁移** (#115)　新版助手使用独立服务名 `com.clashbar.proxyhelper`，避免 macOS 13 残留的旧后台记录占用同名服务。升级后首次开启系统代理时，请按提示授权。安装程序会先启动新服务，再清理旧版助手及其安装文件，无需重置系统后台项目数据库。
+
+**🐞 修复问题 (Bug Fixes)**
+
+- ![Fix](https://img.shields.io/badge/Fix-EF4444?style=flat-square) **测速超时仍显示上次成功的延迟** (#131)　单节点和策略组测速会记录超时结果，组内未返回结果的节点也会更新。较早的轮询数据不会再覆盖刚测出的超时状态。
+- ![Fix](https://img.shields.io/badge/Fix-EF4444?style=flat-square) **系统代理助手已安装却无法开启代理** (#129)　开启系统代理前会检查助手能否实际响应。若安装记录存在但服务失联，ClashBar 会尝试重新安装一次并复查。仅查询状态时不会要求管理员授权。
+- ![Fix](https://img.shields.io/badge/Fix-EF4444?style=flat-square) **断网重连后节点全部超时** (#127)　恢复网络连接后，ClashBar 会先确认互联网可用，再自动启动本机内核。遇到需要网页登录的 Wi-Fi 时会继续等待并重试。
+- ![Fix](https://img.shields.io/badge/Fix-EF4444?style=flat-square) **配置写入过程中误报空文件** (#125)　外部工具覆写配置时，文件监听会等待内容非空且写入稳定后再触发校验，减少保存过程中出现的空配置报错和重复重载。
+- ![Fix](https://img.shields.io/badge/Fix-EF4444?style=flat-square) **更新内核或订阅后设置被重置** (#121)　本地配置重载或内核升级成功后，会恢复代理模式、允许局域网访问、IPv6、TCP 并发和 TUN 状态，同时保留新配置中的代理端口。
+- ![Fix](https://img.shields.io/badge/Fix-EF4444?style=flat-square) **策略组测速后选中节点显示滞后** (#120)　测速完成后立即刷新策略组，及时显示内核自动选中的节点。
+
+---
+
 ## v0.3.6
 
 ![macOS](https://img.shields.io/badge/macOS-Supported-000000?style=flat-square&logo=apple) ![Version](https://img.shields.io/badge/Release-v0.3.6-10B981?style=flat-square) ![Core](https://img.shields.io/badge/Core-Mihomo-6366f1?style=flat-square)

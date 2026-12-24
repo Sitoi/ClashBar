@@ -148,10 +148,7 @@ private final class SystemProxyConfigurator {
                 }
                 let host = (config[spec.hostKey] as? String)?
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                guard !host.isEmpty else {
-                    continue
-                }
-                guard let port = self.intValue(config[spec.portKey]), port > 0 else {
+                guard !host.isEmpty, let port = self.intValue(config[spec.portKey]), port > 0 else {
                     continue
                 }
                 return (host: host, port: port)
@@ -263,7 +260,7 @@ private final class SystemProxyConfigurator {
     }
 
     private func makePreferences() throws -> SCPreferences {
-        guard let preferences = SCPreferencesCreate(nil, "com.clashbar.helper" as CFString, nil) else {
+        guard let preferences = SCPreferencesCreate(nil, ProxyHelperConstants.machServiceName as CFString, nil) else {
             throw ProxyHelperError.missingPreferences
         }
         return preferences

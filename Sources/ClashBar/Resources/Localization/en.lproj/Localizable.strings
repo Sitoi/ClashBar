@@ -56,6 +56,28 @@
 "ui.mode.global" = "Global";
 "ui.mode.direct" = "Direct";
 
+"app.remote.local_stop_failed" = "Could not stop the local Mihomo process. Remote mode was not activated.";
+"ui.startup.title" = "How would you like to use ClashBar?";
+"ui.startup.description" = "Local mode manages Mihomo on this Mac and can also connect to remote machines. Remote mode connects to an existing Mihomo API without a local core or proxy helper. Switch modes anytime in Settings.";
+"ui.startup.local" = "Local";
+"ui.startup.dashboard" = "Remote";
+"ui.settings.app_mode" = "App mode";
+"ui.remote.confirm_switch" = "Switch to remote mode?";
+"ui.remote.switch_warning" = "ClashBar will stop its local Mihomo process and turn off the system proxy it enabled. Local proxy connections will be interrupted. Switching back to local mode restores your previous running state.";
+"ui.remote.switch" = "Switch to Remote Mode";
+"ui.remote.missing_config" = "The previous configuration “%@” is missing. Local Mihomo was not started. Select another configuration.";
+"ui.remote.reload" = "Reload Remote Config";
+"ui.remote.restart" = "Restart Remote Core";
+"ui.remote.confirm_restart" = "Restart Mihomo on “%@”?";
+"ui.remote.restart_warning" = "This will temporarily interrupt all proxy connections on this machine.";
+"ui.remote.reloaded" = "Remote configuration reloaded";
+"ui.remote.reconnected" = "Remote core reconnected";
+"ui.remote.failed" = "Could not complete “%@”";
+"ui.remote.timeout" = "The remote controller is still unavailable. ClashBar will keep reconnecting.";
+"ui.remote.unsupported" = "This remote controller does not support the operation.";
+"ui.dashboard.setup" = "Add your remote Mihomo API address and secret to switch proxies, track traffic and manage connections.";
+"ui.dashboard.auth_failed" = "Authentication failed. Check the API secret in Manage Machines.";
+"ui.dashboard.unavailable" = "Cannot reach the remote API. Check the address and network. Retrying automatically.";
 "ui.machine.local" = "Local";
 "ui.machine.manage" = "Manage Remote Machines";
 "ui.machine.add" = "Add Machine";
@@ -230,6 +252,7 @@
 "app.primary.restart" = "Restart Core";
 "app.primary.start" = "Start Core";
 
+"app.settings.error.remote_port_mismatch" = "The remote core reported a different value for %@. Check that the port is available.";
 "app.settings.error.port_range" = "%@ port must be in 0~65535";
 "app.settings.saved.ports" = "Proxy ports saved";
 "app.settings.saved.ports_auto" = "Proxy ports auto-saved";
@@ -312,6 +335,7 @@
 "log.start.failed" = "Failed to start core: %@";
 "log.restart.failed" = "Failed to restart core: %@";
 "log.network.offline_auto_stop" = "Network offline detected. Core stopped and will auto-start after recovery.";
+"log.network.waiting_for_internet" = "Network connected. Waiting for Internet access before restarting the core.";
 "log.network.online_auto_start" = "Network recovered. Auto-starting core.";
 "log.ssid_strategy.monitor_failed" = "SSID monitoring failed: %@";
 "log.ssid_strategy.authorization_required" = "SSID Strategy needs location permission before it can switch configs by Wi-Fi.";

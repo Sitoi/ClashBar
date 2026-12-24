@@ -9,9 +9,16 @@ extension AppViewModel {
         self.coreUpgradeFeedbackClearTask = nil
         self.coreUpgradeState = .running
 
+        let settings = self.currentEditableSettingsSnapshot()
+        let target = self.remoteMachineStore.activeTarget
+        let previousVersion = self.version
         do {
             let response: CoreUpgradeResponse = try await self.clientOrThrow().request(.upgradeCore)
-            self.applyCoreUpgradeState(self.coreUpgradeState(from: response))
+            let state = self.coreUpgradeState(from: response)
+            if case .succeeded = state {
+                await self.restoreAfterCoreUpgrade(settings, target: target, previousVersion: previousVersion)
+            }
+            self.applyCoreUpgradeState(state)
         } catch {
             self.applyCoreUpgradeState(self.coreUpgradeState(from: error))
         }
@@ -66,9 +73,6 @@ extension AppViewModel {
             return
         case .succeeded:
             self.appendLog(level: "info", message: tr("log.core_upgrade.updated"))
-            Task { [weak self] in
-                await self?.refreshCoreVersionAfterUpgradeIfPossible()
-            }
         case let .alreadyLatest(version):
             if let version, !version.isEmpty {
                 self.version = AppSemanticVersion.normalizedDisplayVersion(from: version)
@@ -107,8 +111,7 @@ extension AppViewModel {
                 return
             }
 
-            guard let self else { return }
-            guard !self.isCoreUpgradeInFlight else { return }
+            guard let self, !self.isCoreUpgradeInFlight else { return }
             self.coreUpgradeState = .idle
         }
     }
@@ -122,26 +125,36 @@ extension AppViewModel {
                 return
             }
 
-            guard let self else { return }
-            guard !self.isGeoUpdateInFlight else { return }
+            guard let self, !self.isGeoUpdateInFlight else { return }
             self.geoUpdateState = .idle
         }
     }
 
-    private func refreshCoreVersionAfterUpgradeIfPossible() async {
-        do {
-            try await Task.sleep(nanoseconds: 750_000_000)
-        } catch {
-            return
+    private func restoreAfterCoreUpgrade(
+        _ settings: EditableSettingsSnapshot,
+        target: MachineTarget,
+        previousVersion: String) async
+    {
+        // The upgrade response may arrive before the old controller exits.
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(for: .milliseconds(750))
+                guard target == self.remoteMachineStore.activeTarget, self.isRuntimeRunning else { return }
+                let info: VersionInfo = try await self.clientOrThrow().request(.version)
+                guard target == self.remoteMachineStore.activeTarget else { return }
+                if info.version == previousVersion, ContinuousClock.now < deadline { continue }
+                self.version = info.version
+                try await self.restoreCoreSettingsAfterUpdate(settings, target: target)
+                return
+            } catch {
+                if Task.isCancelled { return }
+                if error is URLError, ContinuousClock.now < deadline { continue }
+                self.appendLog(level: "error", message: self.tr(
+                    "app.settings.error.save_failed", "upgrade-overlay", error.localizedDescription))
+                return
+            }
         }
-
-        guard !Task.isCancelled else { return }
-
-        do {
-            let versionInfo: VersionInfo = try await self.clientOrThrow().request(.version)
-            guard !Task.isCancelled else { return }
-            self.version = versionInfo.version
-        } catch {}
     }
 
     private func coreUpgradeState(from response: CoreUpgradeResponse) -> CoreUpgradeState {
@@ -239,11 +252,10 @@ extension AppViewModel {
     }
 
     var availableAppUpdate: AppReleaseInfo? {
-        guard let latestAppReleaseInfo else { return nil }
-        guard !latestAppReleaseInfo.isDraft, !latestAppReleaseInfo.isPrerelease else { return nil }
-        guard AppSemanticVersion.isNewerRelease(
-            tagName: latestAppReleaseInfo.tagName,
-            than: self.currentAppVersionText)
+        guard let latestAppReleaseInfo, !latestAppReleaseInfo.isDraft, !latestAppReleaseInfo.isPrerelease,
+              AppSemanticVersion.isNewerRelease(
+                  tagName: latestAppReleaseInfo.tagName,
+                  than: self.currentAppVersionText)
         else {
             return nil
         }
@@ -264,8 +276,7 @@ extension AppViewModel {
 
         do {
             let release = try await AppReleaseService.fetchLatestRelease(currentVersion: self.currentAppVersionText)
-            guard !Task.isCancelled else { return }
-            guard self.latestAppReleaseInfo != release else { return }
+            guard !Task.isCancelled, self.latestAppReleaseInfo != release else { return }
             self.latestAppReleaseInfo = release
         } catch {
             guard !Task.isCancelled else { return }

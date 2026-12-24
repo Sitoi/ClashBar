@@ -139,12 +139,13 @@ extension AppViewModel {
 
         do {
             let data = try Data(contentsOf: sourceURL)
-            try writeConfigData(data, to: targetURL)
+            let didWrite = try writeConfigData(data, to: targetURL)
 
             self.removeRemoteConfigSubscription(for: fileName)
             appendLog(level: "info", message: tr("log.config.import_local.success", fileName))
 
-            if isOverwrite, self.shouldAutoReloadCurrentConfig(updatedFileNames: [fileName]) {
+            if didWrite, isOverwrite, self.shouldAutoReloadCurrentConfig(updatedFileNames: [fileName]) {
+                self.recordConfigWrite(to: targetURL)
                 Task { [weak self] in await self?.reloadConfig() }
             }
         } catch {

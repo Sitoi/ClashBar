@@ -1,9 +1,6 @@
 import Foundation
 
 struct ConnectionsSnapshot: Decodable, Equatable {
-    static let retainedConnectionLimit = 120
-
-    let totalCount: Int
     let connections: [ConnectionSummary]
 
     private enum CodingKeys: String, CodingKey {
@@ -12,28 +9,11 @@ struct ConnectionsSnapshot: Decodable, Equatable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        guard var connectionsContainer = try? container.nestedUnkeyedContainer(forKey: .connections) else {
-            self.connections = []
-            self.totalCount = 0
-            return
-        }
+        self.connections = try container.decodeIfPresent([ConnectionSummary].self, forKey: .connections) ?? []
+    }
 
-        var retained: [ConnectionSummary] = []
-        retained.reserveCapacity(min(
-            Self.retainedConnectionLimit,
-            connectionsContainer.count ?? Self.retainedConnectionLimit))
-
-        var totalCount = 0
-        while !connectionsContainer.isAtEnd {
-            let connection = try connectionsContainer.decode(ConnectionSummary.self)
-            if retained.count < Self.retainedConnectionLimit {
-                retained.append(connection)
-            }
-            totalCount += 1
-        }
-
-        self.connections = retained
-        self.totalCount = totalCount
+    func retainedConnections(forDashboard: Bool) -> [ConnectionSummary] {
+        forDashboard ? self.connections : Array(self.connections.prefix(120))
     }
 }
 

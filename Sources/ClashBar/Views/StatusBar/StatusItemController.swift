@@ -296,8 +296,7 @@ final class StatusItemController: NSObject {
         if let tab {
             self.appViewModel.setActiveMenuTab(tab)
         }
-        guard let button = statusItem.button else { return }
-        guard !self.panel.isVisible else { return }
+        guard let button = statusItem.button, !self.panel.isVisible else { return }
         self.openPopover(relativeTo: button)
     }
 

@@ -89,9 +89,7 @@ extension AppViewModel {
 
     func removeSSIDStrategyBinding(ssid: String) {
         let normalizedSSID = ssid.trimmed
-        guard !normalizedSSID.isEmpty else { return }
-
-        guard self.setSSIDStrategyRules(
+        guard !normalizedSSID.isEmpty, self.setSSIDStrategyRules(
             SSIDStrategyRule.removing(ssid: normalizedSSID, from: self.ssidStrategyRules))
         else {
             return
@@ -100,8 +98,7 @@ extension AppViewModel {
     }
 
     func applySSIDStrategyForCurrentSSIDIfNeeded() async {
-        guard self.ssidStrategyEnabled else { return }
-        guard !self.isRemoteTarget else { return }
+        guard self.ssidStrategyEnabled, !self.showsDashboard else { return }
 
         guard self.isSSIDStrategyAuthorized else {
             self.logSSIDStrategyAuthorizationRequirementIfNeeded()
@@ -213,8 +210,7 @@ extension AppViewModel {
     private func bindSSID(_ ssid: String, to configFileName: String, applyStrategy: Bool = true) {
         let normalizedSSID = ssid.trimmed
         let normalizedConfigFileName = configFileName.trimmed
-        guard !normalizedSSID.isEmpty, !normalizedConfigFileName.isEmpty else { return }
-        guard self.setSSIDStrategyRules(
+        guard !normalizedSSID.isEmpty, !normalizedConfigFileName.isEmpty, self.setSSIDStrategyRules(
             SSIDStrategyRule.upserting(
                 ssid: normalizedSSID,
                 configFileName: normalizedConfigFileName,
@@ -258,6 +254,7 @@ extension AppViewModel {
     }
 
     private func handleSSIDMonitorSnapshot(_ snapshot: SSIDMonitorSnapshot) {
+        guard self.isSSIDStrategyMonitoring else { return }
         let previousSSID = self.ssidStrategyCurrentSSID
         let previousAuthorizationStatus = self.ssidStrategyAuthorizationStatus
         let previousRules = self.ssidStrategyRules
@@ -267,10 +264,10 @@ extension AppViewModel {
 
         self.resolvePendingSSIDBindingIfNeeded(for: snapshot)
 
-        guard self.ssidStrategyEnabled else { return }
-        guard previousSSID != self.ssidStrategyCurrentSSID
-            || previousAuthorizationStatus != self.ssidStrategyAuthorizationStatus
-            || previousRules != self.ssidStrategyRules
+        guard self.ssidStrategyEnabled,
+              previousSSID != self.ssidStrategyCurrentSSID
+              || previousAuthorizationStatus != self.ssidStrategyAuthorizationStatus
+              || previousRules != self.ssidStrategyRules
         else {
             return
         }

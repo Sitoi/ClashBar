@@ -22,7 +22,11 @@ final class ClashBarAppDelegate: NSObject, NSApplicationDelegate {
 
         self.appViewModel.start()
         self.statusItemController = StatusItemController(appViewModel: self.appViewModel)
-        self.appViewModel.presentInitialNoCoreSetupGuideIfNeeded()
+        if self.appViewModel.needsRemoteMachine {
+            DispatchQueue.main.async { [weak self] in self?.statusItemController?.presentPopover() }
+        } else {
+            self.appViewModel.presentInitialNoCoreSetupGuideIfNeeded()
+        }
 
         DispatchQueue.main.async { [weak self] in
             self?.suppressNonPanelWindows()

@@ -25,16 +25,18 @@ extension AppViewModel {
         defer { isRuleProvidersRefreshing = false }
 
         do {
-            let summary: ProviderSummary = try await self.clientOrThrow().request(.ruleProviders)
+            let client = try self.clientOrThrow()
+            let summary: ProviderSummary = try await client.request(.ruleProviders)
             let names = summary.providers.keys.sorted()
             _ = await self.updateProvidersSequential(
                 names: names,
                 operation: { name in
-                    try await self.clientOrThrow().requestNoResponse(.updateRuleProvider(name: name))
+                    try await client.requestNoResponse(.updateRuleProvider(name: name))
                 },
                 onError: { name, error in
                     tr("log.providers.rule_update_failed", name, error.localizedDescription)
-                })
+                },
+                shouldContinue: { client === self.apiClient && !Task.isCancelled })
         } catch {
             appendLog(level: "error", message: tr("log.providers.fetch_rule_failed", error.localizedDescription))
         }
@@ -227,6 +229,7 @@ extension AppViewModel {
                 ruleProvidersTask,
                 rulesTask)
 
+            guard client === self.apiClient, !Task.isCancelled else { return }
             let filteredProxyProviders = proxyProviders.providers.filter { key, detail in
                 self.shouldIncludeProxyProvider(named: key, detail: detail)
             }

@@ -8,6 +8,22 @@ final class AppViewModel: ObservableObject {
         didSet { self.refreshMenuBarDisplaySnapshotIfNeeded() }
     }
 
+    var hasStartedLocalSession = false
+    var localSessionBeforePreview: LocalSessionState?
+    var restoringLocalSession: LocalSessionState?
+    @Published var isRemoteOnly = false
+    @Published var remoteConfig: ConfigSnapshot?
+    @Published var remotePortEdits: [ProxyPortKey: String] = [:]
+    @Published var dashboardError: String?
+
+    var showsDashboard: Bool { self.isRemoteOnly || self.isRemoteTarget }
+    var needsRemoteMachine: Bool { self.isRemoteOnly && !self.isRemoteTarget }
+
+    var availableTabs: [RootTab] {
+        if self.needsRemoteMachine { return [.proxy, .system] }
+        return RootTab.allCases
+    }
+
     @Published var version: String = "-"
     @Published var controller: String = "127.0.0.1:9090"
     @Published var externalControllerDisplay: String = "127.0.0.1:9090"
@@ -86,7 +102,7 @@ final class AppViewModel: ObservableObject {
         set { self.proxyStore.proxyLatencyTesting = newValue }
     }
 
-    var proxyDelaySamples: [String: [Int]] {
+    var proxyDelaySamples: [String: [ProxyDelaySample]] {
         get { self.proxyStore.proxyDelaySamples }
         set { self.proxyStore.proxyDelaySamples = newValue }
     }
@@ -252,7 +268,8 @@ final class AppViewModel: ObservableObject {
     }
 
     var isRuntimeRunning: Bool {
-        self.processManager.isRunning || self.statusText.caseInsensitiveCompare("running") == .orderedSame
+        if self.showsDashboard { return self.isRemoteTarget && self.statusText == "Running" }
+        return self.processManager.isRunning || self.statusText.caseInsensitiveCompare("running") == .orderedSame
     }
 
     var menuBarSymbolName: String {
@@ -321,11 +338,13 @@ final class AppViewModel: ObservableObject {
     }
 
     var isModeSwitchEnabled: Bool {
-        (self.isRemoteTarget || self.processManager.isRunning) && self.apiStatus == .healthy
+        !self.isPerformingRemoteCoreAction && (self.isRemoteTarget || self.processManager.isRunning)
+            && self.apiStatus == .healthy
     }
 
     var isTunToggleEnabled: Bool {
-        (self.isRemoteTarget || self.isRuntimeRunning) && !self.isCoreActionProcessing && !self.isTunSyncing
+        self.isRuntimeRunning && !self.isCoreActionProcessing && !self.isTunSyncing
+            && (!self.showsDashboard || self.remoteConfig != nil)
     }
 
     var autoStartCoreEnabled: Bool {
@@ -382,6 +401,7 @@ final class AppViewModel: ObservableObject {
     var trafficDecodeTask: Task<Void, Never>?
     var mihomoLogFlushTask: Task<Void, Never>?
     var startupRefreshTask: Task<Void, Never>?
+    var startupLatencyTask: Task<Void, Never>?
     var autoStartTask: Task<Void, Never>?
     var configDirectoryDebounceTask: Task<Void, Never>?
     var providerRefreshGeneration: Int = 0
@@ -390,17 +410,19 @@ final class AppViewModel: ObservableObject {
     var lastSavedSystemProxyExceptions: [String] = []
     var pendingTrafficPayload: Data?
     var pendingMihomoLogs: [AppErrorLogEntry] = []
-    var modeSwitchInFlight = false
+    @Published var modeSwitchInFlight = false
 
     var proxyProvidersAPIUnavailableLogged = false
     var lastAPIRefreshErrorFingerprint: String?
     var didStart = false
     var activatedTabRefreshGeneration: Int = 0
-    var configFileSignatureSnapshot: [String: String] = [:]
+    var configFileSignatureSnapshot: [String: ConfigFileSignature] = [:]
     var pendingConfigChangeRestart = false
     var isLatestAppReleaseCheckInFlight = false
 
-    let defaults = UserDefaults.standard
+    let defaults: UserDefaults
+    let apiSession: URLSession?
+    let suspendedLocalSessionKey = "clashbar.local.suspended_session"
     @AppStorage("clashbar.auto.start.core") var autoStartCore: Bool = false
     @AppStorage("clashbar.ssid.strategy.enabled") var ssidStrategyEnabledStorage: Bool = false
     @AppStorage("clashbar.statusbar.display.mode") private var statusBarDisplayModeRaw: String = StatusBarDisplayMode
@@ -465,7 +487,9 @@ final class AppViewModel: ObservableObject {
     let bundlesMihomoCore: Bool
     var didPresentInitialNoCoreSetupGuide = false
 
-    init(dependencies: AppDependencies) {
+    init(dependencies: AppDependencies, defaults: UserDefaults = .standard, apiSession: URLSession? = nil) {
+        self.defaults = defaults
+        self.apiSession = apiSession
         self.processManager = dependencies.processManager
         self.configService = dependencies.configService
         self.systemProxyService = dependencies.systemProxyService
@@ -486,7 +510,6 @@ final class AppViewModel: ObservableObject {
         applyAppAppearance()
         configureStreamCoordinator()
         refreshLaunchAtLoginStatus()
-        self.configureManagedProcessCallbacks()
     }
 
     isolated deinit {

@@ -43,11 +43,9 @@ extension AppViewModel {
         guard let components = parsedControllerComponents(from: value),
               let scheme = components.scheme?.lowercased(),
               let host = components.host,
-              !host.isEmpty
+              !host.isEmpty,
+              scheme == "http" || scheme == "https"
         else {
-            return false
-        }
-        guard scheme == "http" || scheme == "https" else {
             return false
         }
         if let port = components.port {
@@ -159,11 +157,9 @@ extension AppViewModel {
             if topLevelIndent == nil {
                 topLevelIndent = indent
             }
-            guard indent == topLevelIndent else {
-                continue
-            }
-
-            guard let value = extractYAMLScalarValue(key: key, fromYAMLLineContent: content) else {
+            guard indent == topLevelIndent,
+                  let value = extractYAMLScalarValue(key: key, fromYAMLLineContent: content)
+            else {
                 continue
             }
             return value

@@ -98,7 +98,7 @@ struct ConnectionsTabView: TranslatingView {
 
                 self.fractionSummaryBadge(
                     current: self.viewModel.visibleConnections.count,
-                    total: min(self.connectionsStore.connections.count, 120))
+                    total: self.connectionsStore.connections.count)
 
                 self.compactTopIcon(
                     "xmark",

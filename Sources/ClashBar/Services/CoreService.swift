@@ -376,7 +376,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
 
         self.onLog?("[mihomo stop] force kill pid=\(running.processIdentifier)")
         _ = Darwin.kill(running.processIdentifier, SIGKILL)
-        _ = self.waitForProcessExit(running, timeout: 1.0)
+        guard self.waitForProcessExit(running, timeout: 1.0) else { return }
         self.handleProcessTermination(running, code: running.terminationStatus)
     }
 

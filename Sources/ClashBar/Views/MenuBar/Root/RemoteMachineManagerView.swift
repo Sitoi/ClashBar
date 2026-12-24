@@ -76,8 +76,14 @@ struct RemoteMachineManagerView: TranslatingView {
 
             ZStack(alignment: .topLeading) {
                 if let mode = self.editorMode {
-                    RemoteMachineEditorView(store: self.store, mode: mode) {
+                    RemoteMachineEditorView(store: self.store, mode: mode) { machine in
                         self.editorMode = nil
+                        if self.appViewModel.needsRemoteMachine || self.store.activeTargetID == machine.id {
+                            self.onSwitchTarget(.remote(machine))
+                            self.dismiss()
+                        } else {
+                            self.store.checkConnectivity(for: machine)
+                        }
                     }
                     .transition(.asymmetric(
                         insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -96,7 +102,10 @@ struct RemoteMachineManagerView: TranslatingView {
         .animation(
             .spring(response: T.AnimationDuration.standard, dampingFraction: 1),
             value: self.editorMode)
-        .onAppear { self.store.startPeriodicConnectivityChecks() }
+        .onAppear {
+            if self.appViewModel.needsRemoteMachine { self.editorMode = .add }
+            self.store.startPeriodicConnectivityChecks()
+        }
         .onDisappear { self.store.stopPeriodicConnectivityChecks() }
     }
 
@@ -104,7 +113,7 @@ struct RemoteMachineManagerView: TranslatingView {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: rowSpacing) {
-                    self.localMachineRow
+                    if !self.appViewModel.isRemoteOnly { self.localMachineRow }
 
                     ForEach(self.store.machines) { machine in
                         RemoteMachineRowView(
@@ -184,6 +193,7 @@ struct RemoteMachineManagerView: TranslatingView {
 }
 
 private struct RemoteMachineRowView: View {
+    @EnvironmentObject var appViewModel: AppViewModel
     let machine: RemoteMachine
     @ObservedObject var store: RemoteMachineStore
     let onEdit: () -> Void
@@ -258,6 +268,13 @@ private struct RemoteMachineRowView: View {
                     destructive: true)
                 {
                     self.store.removeMachine(id: self.machine.id)
+                    if isActive {
+                        if self.appViewModel.isRemoteOnly {
+                            self.appViewModel.activateRemoteDashboard(self.store.dashboardMachine)
+                        } else {
+                            self.onSwitchTarget(.local)
+                        }
+                    }
                 }
                 .onHover { self.isHoveringDelete = $0 }
             }
@@ -312,7 +329,7 @@ private struct RemoteMachineEditorView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
     @ObservedObject var store: RemoteMachineStore
     let mode: EditorMode
-    let onComplete: () -> Void
+    let onComplete: (RemoteMachine) -> Void
 
     @State private var name: String = ""
     @State private var host: String = ""
@@ -455,6 +472,6 @@ private struct RemoteMachineEditorView: TranslatingView {
             self.store.addMachine(machine)
         }
 
-        self.onComplete()
+        self.onComplete(machine)
     }
 }
