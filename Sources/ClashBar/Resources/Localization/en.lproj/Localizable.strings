@@ -56,6 +56,7 @@
 "ui.mode.global" = "Global";
 "ui.mode.direct" = "Direct";
 
+"app.remote.local_stop_failed" = "Could not stop the local Mihomo process. Remote mode was not activated.";
 "ui.startup.title" = "How would you like to use ClashBar?";
 "ui.startup.description" = "Local mode manages Mihomo on this Mac and can also connect to remote machines. Remote mode connects to an existing Mihomo API without a local core or proxy helper. Switch modes anytime in Settings.";
 "ui.startup.local" = "Local";
@@ -239,6 +240,7 @@
 "app.primary.restart" = "Restart Core";
 "app.primary.start" = "Start Core";
 
+"app.settings.error.remote_port_mismatch" = "The remote core reported a different value for %@. Check that the port is available.";
 "app.settings.error.port_range" = "%@ port must be in 0~65535";
 "app.settings.saved.ports" = "Proxy ports saved";
 "app.settings.saved.ports_auto" = "Proxy ports auto-saved";

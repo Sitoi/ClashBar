@@ -3,8 +3,54 @@ import os
 import Testing
 @testable import ClashBar
 
+private final class ManagedTestCore: MihomoControlling {
+    private let running = OSAllocatedUnfairLock(initialState: true)
+    private let canStop: Bool
+
+    init(canStop: Bool = true) {
+        self.canStop = canStop
+    }
+
+    var status: CoreLifecycleStatus { self.isRunning ? .running(pid: 42) : .stopped }
+    var isRunning: Bool { self.running.withLock { $0 } }
+    var detectedBinaryPath: String? { nil }
+    func validateConfigAsync(configPath: String) async throws {}
+    func startAsync(configPath: String, controller: String) async throws -> CoreLifecycleStatus { self.status }
+    func restartAsync(configPath: String, controller: String) async throws -> CoreLifecycleStatus { self.status }
+    func stop() { self.running.withLock { $0 = !self.canStop } }
+    func stopAsync() async { self.stopImmediately() }
+}
+
 private final class DashboardStub: URLProtocol, @unchecked Sendable {
     static let requests = OSAllocatedUnfairLock(initialState: [String]())
+    static let patches = OSAllocatedUnfairLock(initialState: [Data]())
+
+    private func readBody() -> Data {
+        if let body = self.request.httpBody { return body }
+        guard let stream = self.request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var bytes = [UInt8](repeating: 0, count: 1024)
+        var data = Data()
+        while true {
+            let count = stream.read(&bytes, maxLength: bytes.count)
+            guard count > 0 else { return data }
+            data.append(contentsOf: bytes.prefix(count))
+        }
+    }
+
+    private func configResponse() -> String {
+        var result: [String: Any] = [
+            "mode": "global", "tun": ["enable": true, "stack": "system"],
+            "mixed-port": 7777, "ipv6": true, "log-level": "debug",
+        ]
+        for patch in Self.patches.withLock({ $0 }) {
+            guard let values = try? JSONSerialization.jsonObject(with: patch) as? [String: Any] else { continue }
+            result.merge(values) { _, value in value }
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: result) else { return "{}" }
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
 
     override static func canInit(with request: URLRequest) -> Bool { true }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -16,10 +62,13 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
         Self.requests.withLock { $0.append(operation) }
         let authorized = url.host == "router.test" && url.scheme == "https"
             && self.request.value(forHTTPHeaderField: "Authorization") == "Bearer test-secret"
+        if authorized, operation == "PATCH /configs" {
+            let data = self.readBody()
+            Self.patches.withLock { $0.append(data) }
+        }
         let body = switch operation {
         case "GET /version": #"{"version":"v1.19.32","meta":true}"#
-        case "GET /configs":
-            #"{"mode":"global","tun":{"enable":true},"mixed-port":7777,"ipv6":true,"log-level":"debug"}"#
+        case "GET /configs": self.configResponse()
         case "GET /providers/proxies": #"{"providers":{"Nodes":{"name":"Nodes","vehicleType":"HTTP"}}}"#
         case "GET /providers/rules": #"{"providers":{"Sites":{"name":"Sites"}}}"#
         case "GET /rules": #"{"rules":[{"type":"DOMAIN","payload":"example.test","proxy":"Auto"}]}"#
@@ -73,9 +122,13 @@ struct DashboardTests {
         #expect(viewModel.visibleConnections.map(\.id) == ["159"])
     }
 
-    private func makeModel(directory: WorkingDirectoryManager, store: RemoteMachineStore) -> AppViewModel {
+    private func makeModel(
+        directory: WorkingDirectoryManager,
+        store: RemoteMachineStore,
+        process: (any MihomoControlling)? = nil) -> AppViewModel
+    {
         let dependencies = AppDependencies(
-            processManager: MihomoProcessManager(workingDirectoryManager: directory),
+            processManager: process ?? MihomoProcessManager(workingDirectoryManager: directory),
             configService: ConfigService(
                 configManager: ConfigDirectoryManager(workingDirectoryManager: directory),
                 configImportService: ConfigImportService()),
@@ -100,7 +153,8 @@ struct DashboardTests {
             .appendingPathComponent(key))
         let store = RemoteMachineStore(session: .shared, defaults: defaults)
         store.startupMode = .local
-        let model = self.makeModel(directory: directory, store: store)
+        let core = ManagedTestCore()
+        let model = self.makeModel(directory: directory, store: store, process: core)
         defer { model.cancelOwnedTasks() }
         model.activeMenuTab = .system
         model.controllerSecret = "local"
@@ -108,8 +162,10 @@ struct DashboardTests {
         model.isTunSyncing = true
         await model.setAppMode(.dashboard)
         #expect(store.startupMode == .local)
+        #expect(core.isRunning)
         model.isTunSyncing = false
         await model.setAppMode(.dashboard)
+        #expect(!core.isRunning)
         #expect(model.isRemoteOnly)
         #expect(model.needsRemoteMachine)
         #expect(model.activeMenuTab == .proxy)
@@ -118,6 +174,64 @@ struct DashboardTests {
         #expect(model.controllerSecret == nil)
         #expect(model.apiClient == nil)
         #expect(RemoteMachineStore(session: .shared, defaults: defaults).startupMode == .dashboard)
+    }
+
+    @Test func `remote mode is not committed if the managed core cannot exit`() async throws {
+        let key = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let directory = WorkingDirectoryManager(homeDirectory: FileManager.default.temporaryDirectory
+            .appendingPathComponent(key))
+        let store = RemoteMachineStore(session: .shared, defaults: defaults)
+        store.startupMode = .local
+        let model = self.makeModel(directory: directory, store: store, process: ManagedTestCore(canStop: false))
+        defer { model.cancelOwnedTasks() }
+        await model.setAppMode(.dashboard)
+        #expect(store.startupMode == .local)
+        #expect(!model.isRemoteOnly)
+        #expect(model.settingsErrorMessage == model.tr("app.remote.local_stop_failed"))
+        #expect(model.canSwitchMachine)
+    }
+
+    private func checkRemoteEdits(_ model: AppViewModel) async throws {
+        let localPort = model.settingsMixedPort
+        model.editRemotePort(.mixed, text: "65536")
+        await model.applyProxyPorts()
+        #expect(model.settingsErrorMessage != nil)
+        #expect(DashboardStub.patches.withLock { $0.isEmpty })
+        model.editRemotePort(.mixed, text: "9000")
+        await model.refreshFromAPI(includeSlowCalls: false)
+        #expect(model.remotePortText(.mixed) == "9000")
+        await model.applyProxyPorts()
+        #expect(model.remoteConfig?.mixedPort == 9000)
+        #expect(model.remotePortEdits.isEmpty)
+        #expect(model.settingsMixedPort == localPort)
+
+        #expect(model.isTunEnabled)
+        #expect(model.isTunToggleEnabled)
+        #expect(model.tunStack == "system")
+        await model.toggleTunMode(false)
+        #expect(!model.isTunEnabled)
+        await model.toggleTunMode(true)
+        #expect(model.isTunEnabled)
+        await model.selectTunStack("mixed")
+        #expect(model.tunStack == "mixed")
+        let patches = DashboardStub.patches.withLock { $0 }
+        try #require(patches.count == 4)
+        #expect(try JSONDecoder().decode([String: Int].self, from: patches[0]) == ["mixed-port": 9000])
+        #expect(try JSONDecoder().decode([String: [String: Bool]].self, from: patches[1]) == ["tun": ["enable": false]])
+        #expect(try JSONDecoder().decode([String: [String: Bool]].self, from: patches[2]) == ["tun": ["enable": true]])
+        #expect(try JSONDecoder().decode(ConfigSnapshot.self, from: patches[3]).tun?.stack == "mixed")
+
+        model.editRemotePort(.http, text: "8888")
+        model.editRemotePort(.socks, text: "8889")
+        model.editRemotePort(.redir, text: "8890")
+        model.editRemotePort(.tproxy, text: "8891")
+        await model.proxyPortsAutoSaveTask?.value
+        let saved = try #require(DashboardStub.patches.withLock { $0.last })
+        let expected = ["port": 8888, "socks-port": 8889, "redir-port": 8890, "tproxy-port": 8891]
+        #expect(try JSONDecoder().decode([String: Int].self, from: saved) == expected)
+        #expect(model.remotePortEdits.isEmpty)
     }
 
     @Test func `dashboard starts without core and uses remote API`() async throws {
@@ -160,6 +274,7 @@ struct DashboardTests {
             secret: machine.secret,
             session: session)
         DashboardStub.requests.withLock { $0.removeAll() }
+        DashboardStub.patches.withLock { $0.removeAll() }
         await model.refreshFromAPI(includeSlowCalls: true)
         #expect(model.availableTabs == RootTab.allCases)
         #expect(model.ruleItems.first?.payload == "example.test")
@@ -172,8 +287,8 @@ struct DashboardTests {
         #expect(model.currentMode == .global)
         #expect(model.version == "v1.19.32")
         #expect(model.proxyGroups.first?.all == ["A", "B"])
-        #expect(!model.isTunEnabled)
-        #expect(!model.isTunToggleEnabled)
+        #expect(model.isTunEnabled)
+        #expect(model.isTunToggleEnabled)
         #expect(model.settingsMixedPort != "7777")
         let api = try model.clientOrThrow()
         let streams: [Endpoint] = [.traffic, .memory, .connections(interval: 1000), .logs(level: "debug")]
@@ -190,20 +305,18 @@ struct DashboardTests {
         await model.closeConnection(id: "abc")
         await model.closeAllConnections()
         await model.toggleSystemProxy(true)
-        await model.toggleTunMode(true)
-        await model.selectTunStack("mixed")
         await model.applyProxyPorts()
         #expect(!model.isSystemProxyEnabled)
-        #expect(!model.isTunEnabled)
         let calls = DashboardStub.requests.withLock { $0 }
         #expect(calls.contains("PUT /proxies/Auto"))
         #expect(calls.contains("DELETE /connections/abc"))
         #expect(calls.contains("DELETE /connections"))
         #expect(calls.contains("GET /rules"))
         #expect(!calls.contains("PATCH /configs"))
+        try await self.checkRemoteEdits(model)
         await model.applyEditableCoreSetting(.logLevel, to: "warning")
-        #expect(DashboardStub.requests.withLock { $0.filter { $0 == "PATCH /configs" }.count } == 1)
-        #expect(!model.isTunEnabled)
+        #expect(DashboardStub.requests.withLock { $0.filter { $0 == "PATCH /configs" }.count } == 6)
+        #expect(model.isTunEnabled)
         #expect(model.settingsMixedPort != "7777")
         await model.switchToMachineTarget(.local)
         #expect(model.controller == machine.controllerAddress)
@@ -217,8 +330,13 @@ struct DashboardTests {
         #expect(model.menuBarSpeedLines.up == model.compactMenuBarRate(2048) + "↑")
         #expect(model.menuBarSpeedLines.down == model.compactMenuBarRate(4096) + "↓")
 
+        model.editRemotePort(.socks, text: "8888")
         store.removeMachine(id: machine.id)
         model.activateRemoteDashboard(nil)
+        #expect(model.remotePortEdits.isEmpty)
+        #expect(model.proxyPortsAutoSaveTask == nil)
+        #expect(!model.isTunEnabled)
+        #expect(model.tunStack == nil)
         #expect(model.needsRemoteMachine)
         #expect(model.apiClient == nil)
         #expect(model.controllerSecret == nil)

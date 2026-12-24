@@ -77,7 +77,7 @@ extension AppViewModel {
         guard isPanelPresented != presented else { return }
         isPanelPresented = presented
         if !presented {
-            cancelProxyPortsAutoSave()
+            if !self.isRemoteTarget { self.cancelProxyPortsAutoSave() }
             self.resetTrafficTotalsForHiddenPanel()
             self.releasePanelCachedData()
         }
@@ -257,6 +257,10 @@ extension AppViewModel {
             currentMode = remoteMode
         }
         if self.isRemoteTarget {
+            if self.isTunEnabled != (config.tunEnabled ?? false) {
+                self.isTunEnabled = config.tunEnabled ?? false
+            }
+            if self.tunStack != config.tun?.stack { self.tunStack = config.tun?.stack }
             if self.remoteConfig != config {
                 self.remoteConfig = config
                 self.refreshLogsStreamLevelIfNeeded()
@@ -490,6 +494,7 @@ extension AppViewModel {
 
         do {
             let enabled = try await readSystemProxyEnabledState()
+            guard !self.showsDashboard, self.coreActionState != .stopping, !Task.isCancelled else { return }
             isSystemProxyEnabled = enabled
             if enabled {
                 systemProxyActiveDisplay = try await readSystemProxyActiveDisplay()

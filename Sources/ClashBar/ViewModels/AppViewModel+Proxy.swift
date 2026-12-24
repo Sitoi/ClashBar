@@ -31,7 +31,7 @@ extension AppViewModel {
     }
 
     func toggleSystemProxy(_ enabled: Bool) async {
-        guard !self.showsDashboard else { return }
+        guard !self.showsDashboard, !self.isCoreActionProcessing else { return }
         isProxySyncing = true
         self.systemProxyEnableIntentInFlight = enabled
         self.clearSystemProxyOpenFailureHint()

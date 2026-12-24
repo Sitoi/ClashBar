@@ -60,7 +60,8 @@ private struct AppCommands: Commands {
                     }
                 }
                 .keyboardShortcut("s", modifiers: .command)
-
+            }
+            if !self.session.needsRemoteMachine {
                 Button(self.session.isTunEnabled ? self.tr("ui.action.disable_tun") : self.tr("ui.action.enable_tun")) {
                     Task {
                         let target = !self.session.isTunEnabled
@@ -76,8 +77,6 @@ private struct AppCommands: Commands {
                 .disabled(!self.session.isTunToggleEnabled)
 
                 Divider()
-            }
-            if !self.session.needsRemoteMachine {
                 ForEach(Self.modeShortcuts, id: \.mode) { entry in
                     Button(self.tr(entry.key)) {
                         Task {

@@ -145,6 +145,7 @@ extension AppViewModel {
     }
 
     func applySystemProxy(enabled: Bool, host: String, ports: SystemProxyPorts) async throws {
+        if enabled, self.showsDashboard || self.coreActionState == .stopping { throw CancellationError() }
         try await self.systemProxyService.apply(enabled: enabled, host: host, ports: ports)
     }
 
@@ -227,7 +228,7 @@ extension AppViewModel {
     }
 
     func ensureSystemProxyConsistencyOnFirstLaunchIfNeeded() async {
-        guard !didCheckSystemProxyConsistencyOnLaunch, isRuntimeRunning else { return }
+        guard !self.showsDashboard, !didCheckSystemProxyConsistencyOnLaunch, isRuntimeRunning else { return }
         guard self.hasSystemProxyOpenIntent else {
             self.resetSystemProxyObservedState()
             didCheckSystemProxyConsistencyOnLaunch = true

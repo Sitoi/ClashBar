@@ -58,6 +58,7 @@
 "ui.mode.global" = "全局";
 "ui.mode.direct" = "直连";
 
+"app.remote.local_stop_failed" = "本机 Mihomo 未能退出，暂未切换到远程模式。";
 "ui.startup.title" = "如何使用 ClashBar？";
 "ui.startup.description" = "本地模式可管理本机 Mihomo，也可以连接远程机器。远程模式通过 API 管理已有的 Mihomo，无需安装本地内核或代理助手。可随时在设置中切换。";
 "ui.startup.local" = "本地模式";
@@ -241,6 +242,7 @@
 "app.primary.restart" = "重启内核";
 "app.primary.start" = "启动内核";
 
+"app.settings.error.remote_port_mismatch" = "远程内核返回的 %@ 与填写的端口不一致，请检查端口是否可用。";
 "app.settings.error.port_range" = "%@ 端口必须在 0~65535";
 "app.settings.saved.ports" = "代理端口已保存";
 "app.settings.saved.ports_auto" = "代理端口已自动保存";

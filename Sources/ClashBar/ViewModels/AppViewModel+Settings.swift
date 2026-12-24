@@ -89,20 +89,48 @@ extension AppViewModel {
         await self.patchSingleConfig(setting.configKey, value: .string(normalized))
     }
 
+    func remotePortText(_ key: ProxyPortKey) -> String {
+        if let draft = self.remotePortEdits[key] { return draft }
+        guard let config = self.remoteConfig else { return "" }
+        return key.value(in: config).map(String.init) ?? ""
+    }
+
+    func editRemotePort(_ key: ProxyPortKey, text: String) {
+        guard self.isRemoteTarget, let config = self.remoteConfig else { return }
+        self.settingsErrorMessage = nil
+        self.remotePortEdits[key] = text == key.value(in: config).map(String.init) ? nil : text
+        self.scheduleProxyPortsAutoSaveIfNeeded()
+    }
+
     func applyProxyPorts(autoSaved: Bool = false) async {
-        guard !self.showsDashboard, let body = self.validatedPortPatchBody(
-            fields: self.proxyPortFields,
+        guard !self.needsRemoteMachine, !self.isCoreSettingSyncing, self.coreActionState != .stopping else { return }
+        let fields: [SettingsPortField]
+        if self.isRemoteTarget {
+            guard !self.remotePortEdits.isEmpty else { return }
+            fields = self.remotePortEdits.map { SettingsPortField(key: $0.key.rawValue, value: $0.value) }
+        } else {
+            fields = self.proxyPortFields
+        }
+        guard let body = self.validatedPortPatchBody(
+            fields: fields,
             errorMessageKey: "app.settings.error.port_range",
             skipEmptyValues: false)
         else { return }
 
         let syncingKey = autoSaved ? "ports-auto" : "ports"
         let successMessage = autoSaved ? tr("app.settings.saved.ports_auto") : tr("app.settings.saved.ports")
-        await self.patchConfigBody(body, syncingKey: syncingKey, successMessage: successMessage)
+        let edits = self.remotePortEdits
+        let saved = await self.patchConfigBody(body, syncingKey: syncingKey, successMessage: successMessage)
+        if saved, self.isRemoteTarget {
+            for (key, value) in edits where self.remotePortEdits[key] == value {
+                self.remotePortEdits.removeValue(forKey: key)
+            }
+        }
     }
 
     func scheduleProxyPortsAutoSaveIfNeeded() {
-        guard !self.showsDashboard, !suppressSettingsPersistence, settingsSyncingKey == nil else { return }
+        guard !self.needsRemoteMachine, !suppressSettingsPersistence else { return }
+        let target = self.remoteMachineStore.activeTarget
 
         proxyPortsAutoSaveTask?.cancel()
         proxyPortsAutoSaveTask = Task { [weak self] in
@@ -112,8 +140,9 @@ extension AppViewModel {
                 return
             }
 
-            guard let self else { return }
-            if Task.isCancelled {
+            guard let self, !Task.isCancelled, target == self.remoteMachineStore.activeTarget else { return }
+            if self.isCoreSettingSyncing {
+                self.scheduleProxyPortsAutoSaveIfNeeded()
                 return
             }
             self.proxyPortsAutoSaveTask = nil

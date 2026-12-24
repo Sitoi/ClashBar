@@ -347,7 +347,9 @@ struct ProxyTabView: TranslatingView {
     var proxyTabBody: some View {
         VStack(alignment: .leading, spacing: T.space6) {
             TrafficOverviewView()
-            if !self.appViewModel.showsDashboard {
+            if self.appViewModel.isRemoteTarget {
+                self.tunModeQuickToggleRow
+            } else {
                 self.proxyQuickRows
             }
             if !self.proxyStore.sortedProxyProviderNames.isEmpty {
@@ -564,7 +566,7 @@ struct ProxyTabView: TranslatingView {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .disabled(self.proxyStore.isProxySyncing)
+                .disabled(self.proxyStore.isProxySyncing || self.appViewModel.isCoreActionProcessing)
                 .frame(width: 50, alignment: .trailing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

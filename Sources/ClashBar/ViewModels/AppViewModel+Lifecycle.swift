@@ -191,7 +191,7 @@ extension AppViewModel {
 
     func shutdownForTermination() {
         self.prepareForTermination()
-        guard self.hasStartedLocalSession else { return }
+        guard self.hasStartedLocalSession, !self.isRemoteOnly else { return }
         self.systemProxyService.clearBlocking(timeout: 2.0)
         if processManager.isRunning {
             self.processManager.stopImmediately()
@@ -235,7 +235,7 @@ extension AppViewModel {
     }
 
     private func prepareForTermination() {
-        if self.hasStartedLocalSession {
+        if self.hasStartedLocalSession, !self.isRemoteOnly {
             self.defaults.set(self.isSystemProxyEnabled, forKey: self.systemProxyEnabledOnQuitKey)
         }
         self.cancelOwnedTasks()

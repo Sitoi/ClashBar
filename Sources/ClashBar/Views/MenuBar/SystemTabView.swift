@@ -122,8 +122,25 @@ struct SystemTabView: TranslatingView {
         }
     }
 
-    func settingsPortFieldRow(_ title: String, symbol: String, text: Binding<String>) -> some View {
-        HStack(spacing: T.space8) {
+    private func settingsPortFieldRow(
+        _ title: String,
+        symbol: String,
+        key: ProxyPortKey,
+        local: Binding<String>) -> some View
+    {
+        let target = self.remoteMachineStore.activeTarget
+        let text = Binding<String>(
+            get: { target.isLocal ? local.wrappedValue : self.appViewModel.remotePortText(key) },
+            set: { value in
+                guard target == self.remoteMachineStore.activeTarget else { return }
+                if target.isLocal {
+                    local.wrappedValue = value
+                    self.appViewModel.scheduleProxyPortsAutoSaveIfNeeded()
+                } else {
+                    self.appViewModel.editRemotePort(key, text: value)
+                }
+            })
+        return HStack(spacing: T.space8) {
             self.settingsRowLabel(symbol: symbol, title: title)
                 .layoutPriority(1)
 
@@ -135,11 +152,11 @@ struct SystemTabView: TranslatingView {
                 .foregroundStyle(nativePrimaryLabel)
                 .multilineTextAlignment(.trailing)
                 .frame(width: self.settingsPortFieldWidth, alignment: .trailing)
-                .onChange(of: text.wrappedValue) { _ in
-                    self.appViewModel.scheduleProxyPortsAutoSaveIfNeeded()
-                }
                 .onSubmit {
-                    Task { await self.appViewModel.applyProxyPorts(autoSaved: true) }
+                    Task {
+                        guard target == self.remoteMachineStore.activeTarget else { return }
+                        await self.appViewModel.applyProxyPorts(autoSaved: true)
+                    }
                 }
         }
     }
@@ -372,22 +389,13 @@ struct SystemTabView: TranslatingView {
     }
 
     var body: some View {
-        let config = self.appViewModel.remoteConfig
-        typealias PortField = (titleKey: String, symbol: String, text: Binding<String>, remote: Int?)
+        typealias PortField = (titleKey: String, symbol: String, text: Binding<String>, key: ProxyPortKey)
         let proxyPortFields: [PortField] = [
-            ("ui.settings.port.port", "network", $appViewModel.settingsPort, config?.port),
-            ("ui.settings.port.socks", "wave.3.right", self.$appViewModel.settingsSocksPort, config?.socksPort),
-            ("ui.settings.port.mixed", "arrow.triangle.merge", self.$appViewModel.settingsMixedPort, config?.mixedPort),
-            (
-                "ui.settings.port.redir",
-                "arrowshape.turn.up.right",
-                self.$appViewModel.settingsRedirPort,
-                config?.redirPort),
-            (
-                "ui.settings.port.tproxy",
-                "shield.lefthalf.filled",
-                self.$appViewModel.settingsTProxyPort,
-                config?.tproxyPort),
+            ("ui.settings.port.port", "network", self.$appViewModel.settingsPort, .http),
+            ("ui.settings.port.socks", "wave.3.right", self.$appViewModel.settingsSocksPort, .socks),
+            ("ui.settings.port.mixed", "arrow.triangle.merge", self.$appViewModel.settingsMixedPort, .mixed),
+            ("ui.settings.port.redir", "arrowshape.turn.up.right", self.$appViewModel.settingsRedirPort, .redir),
+            ("ui.settings.port.tproxy", "shield.lefthalf.filled", self.$appViewModel.settingsTProxyPort, .tproxy),
         ]
         let local = !self.appViewModel.showsDashboard
         let hasConfig = local || self.appViewModel.remoteConfig != nil
@@ -474,18 +482,11 @@ struct SystemTabView: TranslatingView {
 
                     VStack(alignment: .leading, spacing: T.space4) {
                         ForEach(proxyPortFields, id: \.titleKey) { item in
-                            if local {
-                                self.settingsPortFieldRow(self.tr(item.titleKey), symbol: item.symbol, text: item.text)
-                            } else {
-                                HStack {
-                                    self.settingsRowLabel(symbol: item.symbol, title: self.tr(item.titleKey))
-                                    Spacer()
-                                    Text(item.remote.map(String.init) ?? "–")
-                                        .monospacedDigit()
-                                        .foregroundStyle(self.nativeSecondaryLabel)
-                                }
-                                .menuRowPadding(vertical: T.space4)
-                            }
+                            self.settingsPortFieldRow(
+                                self.tr(item.titleKey),
+                                symbol: item.symbol,
+                                key: item.key,
+                                local: item.text)
                         }
                     }
                     .menuRowPadding(vertical: T.space4)

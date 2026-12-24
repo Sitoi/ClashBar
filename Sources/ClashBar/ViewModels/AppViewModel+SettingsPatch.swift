@@ -49,11 +49,17 @@ extension AppViewModel {
         successMessage: String,
         syncSystemProxyPort: Bool = true) async -> Bool
     {
+        let editingPorts = syncingKey == "ports" || syncingKey == "ports-auto"
         if self.showsDashboard {
-            guard self.remoteConfig != nil, body.count == 1, body[syncingKey] != nil,
-                  EditableCoreSetting(rawValue: syncingKey) != nil else { return false }
+            guard self.isRemoteTarget, self.remoteConfig != nil, !body.isEmpty else { return false }
+            if editingPorts {
+                guard body.keys.allSatisfy({ ProxyPortKey(rawValue: $0) != nil }) else { return false }
+            } else {
+                guard body.count == 1, body[syncingKey] != nil,
+                      EditableCoreSetting(rawValue: syncingKey) != nil else { return false }
+            }
         }
-        self.cancelProxyPortsAutoSave()
+        if editingPorts || !self.showsDashboard { self.cancelProxyPortsAutoSave() }
         settingsFeedbackClearTask?.cancel()
         settingsFeedbackClearTask = nil
         settingsSyncingKey = syncingKey
@@ -72,8 +78,20 @@ extension AppViewModel {
             appendLog(level: "info", message: "PATCH /configs [\(patchKeysDescription)]")
             try await self.clientOrThrow().requestNoResponse(.patchConfigs(body: body.mapValues(\.jsonValue)))
             appendLog(level: "info", message: "PATCH /configs succeeded [\(patchKeysDescription)]")
-            await refreshFromAPI(includeSlowCalls: false)
-            await self.reconcileEditableSettingsWithRuntimeConfig()
+            if editingPorts, self.isRemoteTarget {
+                let config = try await self.fetchRuntimeConfigSnapshot()
+                for (name, value) in body {
+                    guard let key = ProxyPortKey(rawValue: name), case let .int(port) = value,
+                          key.value(in: config) == port
+                    else {
+                        self.settingsErrorMessage = self.tr("app.settings.error.remote_port_mismatch", name)
+                        return false
+                    }
+                }
+            } else {
+                await refreshFromAPI(includeSlowCalls: false)
+                await self.reconcileEditableSettingsWithRuntimeConfig()
+            }
             settingsSavedMessage = successMessage
             self.scheduleSettingsFeedbackAutoClearIfNeeded(message: successMessage)
             await self.syncSystemProxyPortIfNeeded(

@@ -11,6 +11,7 @@ final class AppViewModel: ObservableObject {
     var hasStartedLocalSession = false
     @Published var isRemoteOnly = false
     @Published var remoteConfig: ConfigSnapshot?
+    @Published var remotePortEdits: [ProxyPortKey: String] = [:]
     @Published var dashboardError: String?
 
     var showsDashboard: Bool { self.isRemoteOnly || self.isRemoteTarget }
@@ -339,7 +340,8 @@ final class AppViewModel: ObservableObject {
     }
 
     var isTunToggleEnabled: Bool {
-        !self.showsDashboard && self.isRuntimeRunning && !self.isCoreActionProcessing && !self.isTunSyncing
+        self.isRuntimeRunning && !self.isCoreActionProcessing && !self.isTunSyncing
+            && (!self.showsDashboard || self.remoteConfig != nil)
     }
 
     var autoStartCoreEnabled: Bool {

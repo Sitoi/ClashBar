@@ -9,11 +9,13 @@ extension AppViewModel {
 
     func setAppMode(_ mode: StartupMode) async {
         guard self.canSwitchMachine, self.remoteMachineStore.startupMode != mode else { return }
+        if mode == .dashboard {
+            guard await self.stopLocalRuntimeForRemoteMode() else { return }
+        }
         self.flushPendingMihomoLogsIfNeeded()
         self.remoteMachineStore.startupMode = mode
         self.isRemoteOnly = mode == .dashboard
         if self.isRemoteOnly {
-            // A running local core may provide connectivity to the remote controller.
             self.suspendLocalMonitoring()
             self.activateRemoteDashboard(self.remoteMachineStore.dashboardMachine)
         } else if self.hasStartedLocalSession {
@@ -27,6 +29,34 @@ extension AppViewModel {
             self.startLocalSession()
             self.presentInitialNoCoreSetupGuideIfNeeded()
         }
+    }
+
+    /// The current API client may already point to a remote machine. Stop only our child process.
+    private func stopLocalRuntimeForRemoteMode() async -> Bool {
+        self.coreActionState = .stopping
+        defer { self.coreActionState = .idle }
+        self.cancelProxyPortsAutoSave()
+        self.cancelDeferredEditableSettingsOverlaySync()
+        if self.isSystemProxyEnabled {
+            do {
+                try await self.applySystemProxy(enabled: false, host: "127.0.0.1", ports: .disabled)
+                self.isSystemProxyEnabled = false
+                self.resetSystemProxyObservedState()
+            } catch {
+                self.settingsErrorMessage = self.tr(
+                    "log.system_proxy.toggle_failed",
+                    self.systemProxyErrorMessage(error))
+                return false
+            }
+        }
+        if self.processManager.isRunning {
+            await self.processManager.stop()
+            guard !self.processManager.isRunning else {
+                self.settingsErrorMessage = self.tr("app.remote.local_stop_failed")
+                return false
+            }
+        }
+        return true
     }
 
     private func prepareLocalTarget() {
@@ -53,6 +83,9 @@ extension AppViewModel {
         self.apiStatus = .unknown
         self.dashboardError = nil
         self.remoteConfig = nil
+        self.remotePortEdits.removeAll()
+        self.isTunEnabled = false
+        self.tunStack = nil
         self.settingsErrorMessage = nil
         self.settingsSavedMessage = nil
         self.rulesCount = 0
@@ -76,7 +109,6 @@ extension AppViewModel {
         guard machine != nil || self.isRemoteOnly else { return }
         self.resetMachineSession()
         self.currentMode = .rule
-        self.isTunEnabled = false
         self.activeMenuTab = .proxy
         guard let machine else {
             self.remoteMachineStore.resetActiveTarget()

@@ -14,17 +14,17 @@ enum TunModeError: LocalizedError {
 @MainActor
 extension AppViewModel {
     func toggleTunMode(_ enabled: Bool) async {
-        guard !self.showsDashboard, !isTunSyncing, enabled != isTunEnabled else { return }
+        guard self.isTunToggleEnabled, enabled != isTunEnabled else { return }
 
         isTunSyncing = true
         defer { isTunSyncing = false }
 
         do {
-            if enabled {
+            if enabled, !self.isRemoteTarget {
                 try await self.ensureTunPermissions(requestIfMissing: true)
             }
 
-            guard !self.showsDashboard, self.isRuntimeRunning else { return }
+            guard self.isRuntimeRunning else { return }
             try await self.patchTunConfig(enable: enabled)
 
             let config = try await fetchRuntimeConfigSnapshot()
@@ -59,7 +59,7 @@ extension AppViewModel {
     }
 
     func selectTunStack(_ stack: String) async {
-        guard !self.showsDashboard, !isTunSyncing else { return }
+        guard self.isTunToggleEnabled else { return }
 
         if stack.caseInsensitiveCompare("mips") == .orderedSame, !self.isMipsStackSupported {
             let detail = tr("app.tun.mips_requires_upgrade", Self.mipsStackMinimumCoreVersion)
@@ -80,8 +80,10 @@ extension AppViewModel {
         defer { isTunSyncing = false }
 
         do {
-            try await self.ensureTunPermissions(requestIfMissing: true)
-            guard !self.showsDashboard, self.isRuntimeRunning else { return }
+            if !self.isRemoteTarget {
+                try await self.ensureTunPermissions(requestIfMissing: true)
+            }
+            guard self.isRuntimeRunning else { return }
 
             try await self.patchTunConfig(enable: true, stack: stack)
 
@@ -90,7 +92,7 @@ extension AppViewModel {
             persistEditableSettingsSnapshot()
 
             if isTunEnabled {
-                defaults.set(stack, forKey: tunStackKey)
+                if !self.isRemoteTarget { defaults.set(stack, forKey: tunStackKey) }
                 appendLog(level: "info", message: tr("log.tun.stack_changed", stack))
             } else {
                 appendLog(
@@ -230,13 +232,12 @@ extension AppViewModel {
     }
 
     func patchTunConfig(enable: Bool, stack: String? = nil) async throws {
-        guard !self.showsDashboard else { throw CancellationError() }
         let client = try clientOrThrow()
         var tunBody: [String: JSONValue] = ["enable": .bool(enable)]
 
         if let stack {
             tunBody["stack"] = .string(stack)
-        } else if enable, let preferred = await self.preferredTunStack() {
+        } else if enable, !self.isRemoteTarget, let preferred = await self.preferredTunStack() {
             tunBody["stack"] = .string(preferred)
         }
 
