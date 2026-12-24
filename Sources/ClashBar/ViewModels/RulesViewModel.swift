@@ -99,8 +99,9 @@ final class RulesViewModel: ObservableObject {
             items
         } else {
             items.filter { rule in
-                guard policyFilter.isAll || rule.proxy.trimmedOrEmpty == policyFilter.name else { return false }
-                guard keyword.isEmpty || self.searchText(for: rule).localizedStandardContains(keyword) else {
+                guard policyFilter.isAll || rule.proxy.trimmedOrEmpty == policyFilter.name,
+                      keyword.isEmpty || self.searchText(for: rule).localizedStandardContains(keyword)
+                else {
                     return false
                 }
                 return true

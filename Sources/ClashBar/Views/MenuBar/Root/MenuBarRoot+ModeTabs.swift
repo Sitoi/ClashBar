@@ -69,16 +69,12 @@ extension MenuBarRootView {
                 self.modeSwitcher
             }
             self.topTabs
-            if self.appViewModel.isRemoteTarget, self.rootViewModel.currentTab != .system {
-                if let error = self.appViewModel.dashboardError {
-                    Label(error, systemImage: "wifi.exclamationmark")
-                        .font(.app(size: T.FontSize.caption, weight: .medium))
-                        .foregroundStyle(self.nativeWarning)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, T.space8)
-                } else {
-                    TrafficOverviewView()
-                }
+            if self.appViewModel.isRemoteTarget, let error = self.appViewModel.dashboardError {
+                Label(error, systemImage: "wifi.exclamationmark")
+                    .font(.app(size: T.FontSize.caption, weight: .medium))
+                    .foregroundStyle(self.nativeWarning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, T.space8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,8 +151,9 @@ extension MenuBarRootView {
 
     var topTabs: some View {
         HStack(spacing: T.space2) {
-            ForEach(self.appViewModel.visibleTabs, id: \.self) { tab in
+            ForEach(RootTab.allCases, id: \.self) { tab in
                 self.tabSegmentButton(tab)
+                    .disabled(!self.appViewModel.availableTabs.contains(tab))
             }
         }
         .frame(width: contentWidth)

@@ -40,6 +40,7 @@ extension AppViewModel {
     }
 
     private func handleNetworkReachabilityStatus(_ status: NetworkReachabilityStatus) {
+        guard self.isNetworkReachabilityMonitoring else { return }
         let previous = self.networkReachabilityStatus
         self.networkReachabilityStatus = status
 
@@ -71,8 +72,7 @@ extension AppViewModel {
                 if Task.isCancelled {
                     return
                 }
-                guard self.networkReachabilityStatus == .offline else { return }
-                guard self.isRuntimeRunning else { return }
+                guard self.networkReachabilityStatus == .offline, self.isRuntimeRunning else { return }
 
                 self.shouldResumeCoreAfterNetworkRecovery = true
                 if self.isCoreActionProcessing {

@@ -20,8 +20,8 @@ struct ConfigFileSignature: Equatable {
 @MainActor
 extension AppViewModel {
     func startConfigDirectoryMonitoringIfNeeded() {
-        guard self.configDirectoryMonitor == nil else { return }
-        guard let directoryURL = self.ensureConfigDirectoryAvailable() else { return }
+        guard self.configDirectoryMonitor == nil,
+              let directoryURL = self.ensureConfigDirectoryAvailable() else { return }
 
         _ = self.configService.reloadConfigs()
         self.configFileSignatureSnapshot = Self.configFileSignatureSnapshot(for: self.configService.availableConfigs)
@@ -54,6 +54,7 @@ extension AppViewModel {
     }
 
     private func scheduleConfigDirectoryRefresh(delayNanoseconds: UInt64 = 1_000_000_000) {
+        guard !self.isRemoteOnly else { return }
         self.configDirectoryDebounceTask?.cancel()
         self.configDirectoryDebounceTask = Task { [weak self] in
             guard await (try? Task.sleep(nanoseconds: delayNanoseconds)) != nil else { return }

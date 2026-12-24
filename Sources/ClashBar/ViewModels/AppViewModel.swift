@@ -8,15 +8,17 @@ final class AppViewModel: ObservableObject {
         didSet { self.refreshMenuBarDisplaySnapshotIfNeeded() }
     }
 
+    var hasStartedLocalSession = false
     @Published var isRemoteOnly = false
+    @Published var remoteConfig: ConfigSnapshot?
     @Published var dashboardError: String?
 
     var showsDashboard: Bool { self.isRemoteOnly || self.isRemoteTarget }
     var needsRemoteMachine: Bool { self.isRemoteOnly && !self.isRemoteTarget }
 
-    var visibleTabs: [RootTab] {
+    var availableTabs: [RootTab] {
         if self.needsRemoteMachine { return [.proxy, .system] }
-        return self.showsDashboard ? [.proxy, .connections, .system] : RootTab.allCases
+        return RootTab.allCases
     }
 
     @Published var version: String = "-"

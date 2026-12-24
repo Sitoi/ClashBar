@@ -61,9 +61,11 @@ struct WorkingDirectoryManager {
                 throw NSError(
                     domain: "ClashBar.PathSecurity",
                     code: 400,
-                    userInfo: [NSLocalizedDescriptionKey: mustBeDirectory
-                        ? "Expected directory path: \(standardized.path)"
-                        : "Expected file path: \(standardized.path)"])
+                    userInfo: [
+                        NSLocalizedDescriptionKey: mustBeDirectory
+                            ? "Expected directory path: \(standardized.path)"
+                            : "Expected file path: \(standardized.path)",
+                    ])
             }
         }
 

@@ -283,10 +283,7 @@ extension AppViewModel {
         }
 
         let configuredHost = self.controllerHost(from: self.localExternalControllerDisplay) ?? self.controllerHost()
-        guard self.settingsAllowLan else {
-            return configuredHost
-        }
-        guard self.shouldUseCurrentDeviceIPv4ForProxyCommand(host: configuredHost) else {
+        guard self.settingsAllowLan, self.shouldUseCurrentDeviceIPv4ForProxyCommand(host: configuredHost) else {
             return configuredHost
         }
 

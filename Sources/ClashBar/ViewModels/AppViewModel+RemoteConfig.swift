@@ -8,8 +8,8 @@ private typealias T = MenuBarLayoutTokens
 @MainActor
 extension AppViewModel {
     func importRemoteConfigFile() async {
-        guard let configDirectory = ensureConfigDirectoryAvailable() else { return }
-        guard let input = promptRemoteConfigImportInput() else { return }
+        guard let configDirectory = ensureConfigDirectoryAvailable(),
+              let input = promptRemoteConfigImportInput() else { return }
 
         let urlText = input.urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let remoteURL = URL(string: urlText), isSupportedRemoteConfigURL(remoteURL) else {
@@ -137,8 +137,8 @@ extension AppViewModel {
     }
 
     func deleteConfigFile(named fileName: String) async {
-        guard self.confirmDeleteConfig(named: fileName) else { return }
-        guard let configDirectory = ensureConfigDirectoryAvailable() else { return }
+        guard self.confirmDeleteConfig(named: fileName),
+              let configDirectory = ensureConfigDirectoryAvailable() else { return }
 
         let targetURL = configDirectory.appendingPathComponent(fileName, isDirectory: false)
         let isDeletingSelected = fileName == selectedConfigName
@@ -247,8 +247,8 @@ extension AppViewModel {
     }
 
     func refreshRemoteConfigFile(named fileName: String) async {
-        guard self.remoteConfigMenuState(for: fileName).phase != .refreshing else { return }
-        guard let configDirectory = self.ensureConfigDirectoryAvailable() else { return }
+        guard self.remoteConfigMenuState(for: fileName).phase != .refreshing,
+              let configDirectory = self.ensureConfigDirectoryAvailable() else { return }
 
         self.pruneRemoteConfigSubscriptionsIfNeeded()
         self.setRemoteConfigMenuState(for: fileName, phase: .refreshing)
@@ -370,9 +370,7 @@ extension AppViewModel {
     }
 
     func shouldAutoReloadCurrentConfig(updatedFileNames: Set<String>) -> Bool {
-        guard !updatedFileNames.isEmpty else { return false }
-        guard isRuntimeRunning else { return false }
-        guard !isRemoteTarget else { return false }
+        guard !updatedFileNames.isEmpty, isRuntimeRunning, !isRemoteTarget else { return false }
         return updatedFileNames.contains(selectedConfigName)
     }
 
@@ -504,11 +502,7 @@ extension AppViewModel {
             return current
         }
 
-        guard let client = try? clientOrThrow() else {
-            return Self.defaultMihomoVersionForUserAgent
-        }
-
-        guard let fetched: VersionInfo = try? await client.request(.version) else {
+        guard let client = try? clientOrThrow(), let fetched: VersionInfo = try? await client.request(.version) else {
             return Self.defaultMihomoVersionForUserAgent
         }
 
@@ -638,8 +632,8 @@ extension AppViewModel {
     }
 
     func startRemoteConfigMenuRefreshTimerIfNeeded() {
-        guard remoteConfigMenuRefreshTask == nil || remoteConfigMenuRefreshTask?.isCancelled == true else { return }
-        guard !remoteConfigSubscriptions.isEmpty else { return }
+        guard remoteConfigMenuRefreshTask == nil || remoteConfigMenuRefreshTask?.isCancelled == true,
+              !remoteConfigSubscriptions.isEmpty else { return }
         remoteConfigMenuRefreshTask = Task { [weak self] in
             while !Task.isCancelled {
                 do {

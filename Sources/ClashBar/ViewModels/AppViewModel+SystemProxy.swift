@@ -227,8 +227,7 @@ extension AppViewModel {
     }
 
     func ensureSystemProxyConsistencyOnFirstLaunchIfNeeded() async {
-        guard !didCheckSystemProxyConsistencyOnLaunch else { return }
-        guard isRuntimeRunning else { return }
+        guard !didCheckSystemProxyConsistencyOnLaunch, isRuntimeRunning else { return }
         guard self.hasSystemProxyOpenIntent else {
             self.resetSystemProxyObservedState()
             didCheckSystemProxyConsistencyOnLaunch = true

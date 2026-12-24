@@ -46,11 +46,12 @@ extension AppViewModel {
     func restoreLastSuccessfulConfigIfAvailable() {
         guard let lastPath = defaults.string(forKey: lastSuccessfulConfigPathKey), !lastPath.isEmpty else { return }
         let candidate = URL(fileURLWithPath: lastPath)
-        guard FileManager.default.fileExists(atPath: candidate.path) else { return }
-        guard let matched = configService.availableConfigs.first(where: {
-            $0.standardizedFileURL.resolvingSymlinksInPath().path == candidate.standardizedFileURL
-                .resolvingSymlinksInPath().path
-        }) else {
+        guard FileManager.default.fileExists(atPath: candidate.path),
+              let matched = configService.availableConfigs.first(where: {
+                  $0.standardizedFileURL.resolvingSymlinksInPath().path == candidate.standardizedFileURL
+                      .resolvingSymlinksInPath().path
+              })
+        else {
             return
         }
         configService.selectConfig(matched)
@@ -79,8 +80,7 @@ extension AppViewModel {
     }
 
     func persistEditableSettingsSnapshot() {
-        guard !suppressSettingsPersistence else { return }
-        guard !self.showsDashboard else { return }
+        guard !suppressSettingsPersistence, !self.showsDashboard else { return }
         self.encodeToDefaults(currentEditableSettingsSnapshot(), key: editableSettingsSnapshotKey)
     }
 
@@ -134,10 +134,8 @@ extension AppViewModel {
         {
             var result: [String: RemoteConfigSubscription] = [:]
             for (fileName, sub) in subscriptions {
-                guard let normalizedName = normalizedConfigFileName(fileName), normalizedName == fileName else {
-                    continue
-                }
-                guard URL(string: sub.urlString).map({ isSupportedRemoteConfigURL($0) }) == true else { continue }
+                guard let normalizedName = normalizedConfigFileName(fileName), normalizedName == fileName,
+                      URL(string: sub.urlString).map({ isSupportedRemoteConfigURL($0) }) == true else { continue }
                 result[normalizedName] = sub
             }
             return result
@@ -179,8 +177,8 @@ extension AppViewModel {
 
         var result: [String: String] = [:]
         for (fileName, urlString) in stored {
-            guard let normalizedName = normalizedConfigFileName(fileName), normalizedName == fileName else { continue }
-            guard let url = URL(string: urlString), isSupportedRemoteConfigURL(url) else { continue }
+            guard let normalizedName = normalizedConfigFileName(fileName), normalizedName == fileName,
+                  let url = URL(string: urlString), isSupportedRemoteConfigURL(url) else { continue }
             result[normalizedName] = url.absoluteString
         }
         return result

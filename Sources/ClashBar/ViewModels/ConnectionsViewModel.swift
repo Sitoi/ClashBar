@@ -90,8 +90,9 @@ final class ConnectionsViewModel: ObservableObject {
             connections
         } else {
             connections.filter { connection in
-                guard self.transportFilter.matches(connection.metadata?.network) else { return false }
-                guard keyword.isEmpty || searchText(connection).localizedStandardContains(keyword) else {
+                guard self.transportFilter.matches(connection.metadata?.network),
+                      keyword.isEmpty || searchText(connection).localizedStandardContains(keyword)
+                else {
                     return false
                 }
                 return true

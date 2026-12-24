@@ -54,7 +54,7 @@ extension AppViewModel {
                 intervalProvider: { $0.mediumFrequencyIntervalNanoseconds },
                 operation: { await $0.refreshMediumFrequency() })
         }
-        if !self.showsDashboard, lowFrequencyTask == nil {
+        if lowFrequencyTask == nil {
             lowFrequencyTask = self.startPeriodicTask(
                 intervalProvider: { $0.lowFrequencyIntervalNanoseconds },
                 operation: { await $0.refreshLowFrequency() })
@@ -93,7 +93,7 @@ extension AppViewModel {
     }
 
     func setActiveMenuTab(_ tab: RootTab) {
-        guard self.visibleTabs.contains(tab) else { return }
+        guard self.availableTabs.contains(tab) else { return }
         let changed = activeMenuTab != tab
         activeMenuTab = tab
         self.updateDataAcquisitionPolicy()
@@ -135,7 +135,7 @@ extension AppViewModel {
             self.foregroundLowFrequencyOtherTabsIntervalNanoseconds
         }
 
-        let memoryEnabled = activeTab == .proxy || (self.isRemoteTarget && activeTab == .connections)
+        let memoryEnabled = activeTab == .proxy
         let connectionsEnabled = activeTab == .proxy || activeTab == .connections
         let logsEnabled = activeTab == .logs
 
@@ -182,7 +182,7 @@ extension AppViewModel {
         case .proxy:
             await self.refreshMediumFrequency()
             guard shouldContinueRefresh() else { return }
-            if !self.showsDashboard, proxyProvidersDetail.isEmpty || ruleItems.isEmpty {
+            if proxyProvidersDetail.isEmpty || ruleItems.isEmpty {
                 await refreshProvidersAndRules()
             }
         case .rules:
@@ -257,6 +257,10 @@ extension AppViewModel {
             currentMode = remoteMode
         }
         if self.isRemoteTarget {
+            if self.remoteConfig != config {
+                self.remoteConfig = config
+                self.refreshLogsStreamLevelIfNeeded()
+            }
             self.applyExternalUIConfiguration(
                 hasURL: config.externalUIURL.trimmedNonEmpty != nil,
                 name: config.externalUIName)
@@ -361,17 +365,12 @@ extension AppViewModel {
     }
 
     private func refreshLowFrequency() async {
-        guard !self.showsDashboard else { return }
-        switch activeMenuTab {
-        case .proxy:
+        guard !self.needsRemoteMachine else { return }
+        if activeMenuTab == .proxy || activeMenuTab == .rules {
             await refreshProvidersAndRules()
+        }
+        if !self.showsDashboard, !Task.isCancelled, activeMenuTab == .proxy || activeMenuTab == .system {
             await self.refreshSystemProxyStatus()
-        case .rules:
-            await refreshProvidersAndRules()
-        case .system:
-            await self.refreshSystemProxyStatus()
-        case .connections, .logs:
-            break
         }
     }
 
@@ -483,6 +482,7 @@ extension AppViewModel {
     }
 
     func refreshSystemProxyStatus() async {
+        guard !self.showsDashboard else { return }
         guard self.hasSystemProxyOpenIntent else {
             self.resetSystemProxyObservedState()
             return

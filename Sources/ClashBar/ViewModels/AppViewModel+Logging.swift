@@ -13,6 +13,7 @@ extension AppViewModel {
         mihomoLogFlushTask = nil
         pendingMihomoLogs.removeAll(keepingCapacity: true)
         errorLogs.removeAll(keepingCapacity: false)
+        guard !self.showsDashboard else { return }
         clashbarLogStore?.clear()
         mihomoLogStore?.clear()
     }
@@ -94,7 +95,7 @@ extension AppViewModel {
     }
 
     private func persistLogEntriesToFile(_ entries: [AppErrorLogEntry]) {
-        guard !entries.isEmpty else { return }
+        guard !self.showsDashboard, !entries.isEmpty else { return }
 
         let clashbarEntries = entries.filter { $0.source == .clashbar }
         if !clashbarEntries.isEmpty {

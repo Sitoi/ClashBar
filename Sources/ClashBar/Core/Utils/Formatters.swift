@@ -157,10 +157,8 @@ enum ValueFormatter {
     }
 
     static func dateTimeFromISO(_ input: String?) -> String {
-        guard let input = input?.trimmingCharacters(in: .whitespacesAndNewlines), !input.isEmpty else {
-            return "--"
-        }
-        guard let date = parseISO8601Date(input) else { return "--" }
+        guard let input = input?.trimmingCharacters(in: .whitespacesAndNewlines), !input.isEmpty,
+              let date = parseISO8601Date(input) else { return "--" }
         return self.dateTime(date)
     }
 

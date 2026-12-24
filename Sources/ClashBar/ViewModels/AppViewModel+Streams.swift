@@ -30,10 +30,11 @@ extension AppViewModel {
     func configureStreamCoordinator() {
         streamCoordinator.shouldReconnect = { [weak self] in
             guard let self else { return false }
+            if self.isRemoteTarget { return true }
             if self.networkReachabilityStatus == .offline {
                 return false
             }
-            return self.isRemoteTarget || self.processManager.isRunning
+            return !self.isRemoteOnly && self.processManager.isRunning
         }
         streamCoordinator.onDisconnect = { [weak self] key, message in
             guard let self else { return }
@@ -170,6 +171,7 @@ extension AppViewModel {
     }
 
     func logsStreamLevelFilter() -> String? {
+        if self.isRemoteTarget { return self.remoteConfig?.logLevel?.trimmedNonEmpty }
         let runtimeLevel = self.logLevel.trimmed.lowercased()
         if ConfigLogLevel(rawValue: runtimeLevel) != nil {
             return runtimeLevel
@@ -181,8 +183,8 @@ extension AppViewModel {
     }
 
     func refreshLogsStreamLevelIfNeeded() {
-        guard self.webSocketTask(for: .logs) != nil else { return }
-        guard currentLogsStreamLevel != self.logsStreamLevelFilter() else { return }
+        guard self.webSocketTask(for: .logs) != nil,
+              currentLogsStreamLevel != self.logsStreamLevelFilter() else { return }
         self.startLogsStream()
     }
 
@@ -267,8 +269,7 @@ extension AppViewModel {
             kind: kind,
             makeWebSocket: makeWebSocket,
             onPayload: { [weak self] payload in
-                guard let self else { return }
-                guard let decoded = try? self.streamJSONDecoder.decode(Payload.self, from: payload)
+                guard let self, let decoded = try? self.streamJSONDecoder.decode(Payload.self, from: payload)
                 else {
                     return
                 }
@@ -297,7 +298,7 @@ extension AppViewModel {
 
         if let text = String(data: payload, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines),
-            !text.isEmpty
+           !text.isEmpty
         {
             return (level: "info", message: text)
         }

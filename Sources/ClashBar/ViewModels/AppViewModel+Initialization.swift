@@ -7,13 +7,13 @@ extension AppViewModel {
         if let managedProcess = self.processManager as? MihomoProcessManager {
             managedProcess.onLog = { [weak self] line in
                 Task { @MainActor in
-                    guard self?.isRemoteTarget != true else { return }
+                    guard self?.showsDashboard != true else { return }
                     self?.appendMihomoLog(level: "info", message: line)
                 }
             }
             managedProcess.onTermination = { [weak self] code in
                 Task { @MainActor in
-                    guard self?.isRemoteTarget != true else { return }
+                    guard self?.showsDashboard != true else { return }
                     let message = self?.tr("log.process.terminated", code) ?? ""
                     self?.statusText = "Failed"
                     self?.apiStatus = .failed
@@ -56,6 +56,11 @@ extension AppViewModel {
             self.activateRemoteDashboard(self.remoteMachineStore.dashboardMachine)
             return
         }
+        self.startLocalSession()
+    }
+
+    func startLocalSession() {
+        self.hasStartedLocalSession = true
         self.remoteMachineStore.resetActiveTarget()
         self.configureManagedProcessCallbacks()
         self.bootstrapDirectoriesAndLogs()
@@ -102,11 +107,9 @@ extension AppViewModel {
         }
 
         self.startConfigDirectoryMonitoringIfNeeded()
-        if self.autoStartCore {
-            if !self.shouldDeferAutoStartForMissingManagedCore() {
-                self.autoStartTask = Task { [weak self] in
-                    await self?.attemptAutoStartIfNeeded()
-                }
+        if self.autoStartCore, !self.shouldDeferAutoStartForMissingManagedCore() {
+            self.autoStartTask = Task { [weak self] in
+                await self?.attemptAutoStartIfNeeded()
             }
         }
 

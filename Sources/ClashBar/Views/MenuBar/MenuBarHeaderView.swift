@@ -213,7 +213,7 @@ struct MenuBarHeaderView: TranslatingView {
                     self.showRemoteMachineManager = true
                 }
             })
-            .disabled(self.isSwitchingMachine || self.appViewModel.isCoreActionProcessing)
+            .disabled(self.isSwitchingMachine || !self.appViewModel.canSwitchMachine)
             .help(self.appViewModel.externalControllerDisplay)
     }
 

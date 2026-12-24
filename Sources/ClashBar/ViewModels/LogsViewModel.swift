@@ -33,8 +33,8 @@ final class LogsViewModel: ObservableObject {
             Array(source)
         } else {
             source.filter { log in
-                guard isShowingAllSources || self.selectedSources.contains(log.source) else { return false }
-                guard trimmedKeyword.isEmpty || searchTextContent(log).localizedStandardContains(trimmedKeyword)
+                guard isShowingAllSources || self.selectedSources.contains(log.source),
+                      trimmedKeyword.isEmpty || searchTextContent(log).localizedStandardContains(trimmedKeyword)
                 else {
                     return false
                 }

@@ -41,6 +41,14 @@ extension AppViewModel {
     }
 
     func boolValue(for setting: EditableCoreSetting) -> Bool {
+        if let config = self.remoteConfig {
+            switch setting {
+            case .allowLan: return config.allowLan ?? false
+            case .ipv6: return config.ipv6 ?? false
+            case .tcpConcurrent: return config.tcpConcurrent ?? false
+            case .logLevel: break
+            }
+        }
         guard let keyPath = self.boolStateKeyPath(for: setting) else {
             assertionFailure("Setting \(setting.configKey) does not store a Bool")
             return false
@@ -49,6 +57,7 @@ extension AppViewModel {
     }
 
     func stringValue(for setting: EditableCoreSetting) -> String {
+        if self.isRemoteTarget { return self.remoteConfig?.logLevel ?? ConfigLogLevel.info.rawValue }
         guard let keyPath = self.stringStateKeyPath(for: setting) else {
             assertionFailure("Setting \(setting.configKey) does not store a String")
             return ""
@@ -81,7 +90,7 @@ extension AppViewModel {
     }
 
     func applyProxyPorts(autoSaved: Bool = false) async {
-        guard let body = self.validatedPortPatchBody(
+        guard !self.showsDashboard, let body = self.validatedPortPatchBody(
             fields: self.proxyPortFields,
             errorMessageKey: "app.settings.error.port_range",
             skipEmptyValues: false)
@@ -93,8 +102,7 @@ extension AppViewModel {
     }
 
     func scheduleProxyPortsAutoSaveIfNeeded() {
-        guard !suppressSettingsPersistence else { return }
-        guard settingsSyncingKey == nil else { return }
+        guard !self.showsDashboard, !suppressSettingsPersistence, settingsSyncingKey == nil else { return }
 
         proxyPortsAutoSaveTask?.cancel()
         proxyPortsAutoSaveTask = Task { [weak self] in
@@ -188,8 +196,7 @@ extension AppViewModel {
     }
 
     func applyPendingAppLaunchSettingsOverlayIfNeeded(syncSystemProxyPort: Bool = true) async {
-        guard let overlay = pendingAppLaunchOverlaySettings else { return }
-        guard apiStatus == .healthy else { return }
+        guard let overlay = pendingAppLaunchOverlaySettings, apiStatus == .healthy else { return }
         pendingAppLaunchOverlaySettings = nil
         _ = await self.applyEditableSettingsOverlay(
             overlay,
@@ -226,6 +233,7 @@ extension AppViewModel {
         successMessage: String,
         syncSystemProxyPort: Bool = true) async -> Bool
     {
+        guard !self.showsDashboard else { return false }
         let fallback = lastSyncedEditableSettings
         let resolvedLogLevel = overlay.logLevel.trimmed.isEmpty
             ? (fallback?.logLevel ?? ConfigLogLevel.info.rawValue)

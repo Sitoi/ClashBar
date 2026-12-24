@@ -346,12 +346,12 @@ struct ProxyTabView: TranslatingView {
 
     var proxyTabBody: some View {
         VStack(alignment: .leading, spacing: T.space6) {
+            TrafficOverviewView()
             if !self.appViewModel.showsDashboard {
-                TrafficOverviewView()
                 self.proxyQuickRows
-                if !self.proxyStore.sortedProxyProviderNames.isEmpty {
-                    proxyProvidersSection
-                }
+            }
+            if !self.proxyStore.sortedProxyProviderNames.isEmpty {
+                proxyProvidersSection
             }
             proxyGroupsSection
         }

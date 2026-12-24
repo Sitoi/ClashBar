@@ -49,6 +49,10 @@ extension AppViewModel {
         successMessage: String,
         syncSystemProxyPort: Bool = true) async -> Bool
     {
+        if self.showsDashboard {
+            guard self.remoteConfig != nil, body.count == 1, body[syncingKey] != nil,
+                  EditableCoreSetting(rawValue: syncingKey) != nil else { return false }
+        }
         self.cancelProxyPortsAutoSave()
         settingsFeedbackClearTask?.cancel()
         settingsFeedbackClearTask = nil
@@ -216,6 +220,7 @@ extension AppViewModel {
     func reconcileEditableSettingsWithRuntimeConfig() async {
         do {
             let config = try await self.fetchRuntimeConfigSnapshot()
+            guard !self.showsDashboard else { return }
             let incoming = EditableSettingsSnapshot(config: config)
             self.applyEditableSettingsSnapshotToUI(incoming)
             self.lastSyncedEditableSettings = incoming

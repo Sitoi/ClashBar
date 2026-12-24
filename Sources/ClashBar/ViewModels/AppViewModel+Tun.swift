@@ -14,18 +14,17 @@ enum TunModeError: LocalizedError {
 @MainActor
 extension AppViewModel {
     func toggleTunMode(_ enabled: Bool) async {
-        guard !self.showsDashboard, !isTunSyncing else { return }
-        guard enabled != isTunEnabled else { return }
+        guard !self.showsDashboard, !isTunSyncing, enabled != isTunEnabled else { return }
 
         isTunSyncing = true
         defer { isTunSyncing = false }
 
         do {
-            if enabled, !self.isRemoteTarget {
+            if enabled {
                 try await self.ensureTunPermissions(requestIfMissing: true)
             }
 
-            guard self.isRemoteTarget || self.isRuntimeRunning else { return }
+            guard !self.showsDashboard, self.isRuntimeRunning else { return }
             try await self.patchTunConfig(enable: enabled)
 
             let config = try await fetchRuntimeConfigSnapshot()
@@ -60,7 +59,7 @@ extension AppViewModel {
     }
 
     func selectTunStack(_ stack: String) async {
-        guard !isTunSyncing else { return }
+        guard !self.showsDashboard, !isTunSyncing else { return }
 
         if stack.caseInsensitiveCompare("mips") == .orderedSame, !self.isMipsStackSupported {
             let detail = tr("app.tun.mips_requires_upgrade", Self.mipsStackMinimumCoreVersion)
@@ -81,10 +80,8 @@ extension AppViewModel {
         defer { isTunSyncing = false }
 
         do {
-            if !self.isRemoteTarget {
-                try await self.ensureTunPermissions(requestIfMissing: true)
-            }
-            guard self.isRemoteTarget || self.isRuntimeRunning else { return }
+            try await self.ensureTunPermissions(requestIfMissing: true)
+            guard !self.showsDashboard, self.isRuntimeRunning else { return }
 
             try await self.patchTunConfig(enable: true, stack: stack)
 
@@ -93,9 +90,7 @@ extension AppViewModel {
             persistEditableSettingsSnapshot()
 
             if isTunEnabled {
-                if !self.isRemoteTarget {
-                    defaults.set(stack, forKey: tunStackKey)
-                }
+                defaults.set(stack, forKey: tunStackKey)
                 appendLog(level: "info", message: tr("log.tun.stack_changed", stack))
             } else {
                 appendLog(
@@ -200,8 +195,7 @@ extension AppViewModel {
     }
 
     func verifyTunAfterOverlayIfNeeded(overlay: EditableSettingsSnapshot) async {
-        guard overlay.tunEnabled, isRuntimeRunning else { return }
-        guard pendingCoreFeatureRecoveryState == nil else { return }
+        guard overlay.tunEnabled, isRuntimeRunning, pendingCoreFeatureRecoveryState == nil else { return }
 
         do {
             let config = try await fetchRuntimeConfigSnapshot()
@@ -222,7 +216,7 @@ extension AppViewModel {
     }
 
     func applyTunRuntimeChange(enabled: Bool) async throws {
-        guard self.isRemoteTarget || self.isRuntimeRunning else { return }
+        guard !self.showsDashboard, self.isRuntimeRunning else { return }
         try await self.patchTunConfig(enable: enabled)
         try await self.verifyTunRuntimeState(expectedEnabled: enabled)
     }
@@ -236,6 +230,7 @@ extension AppViewModel {
     }
 
     func patchTunConfig(enable: Bool, stack: String? = nil) async throws {
+        guard !self.showsDashboard else { throw CancellationError() }
         let client = try clientOrThrow()
         var tunBody: [String: JSONValue] = ["enable": .bool(enable)]
 
@@ -260,8 +255,8 @@ extension AppViewModel {
 
         do {
             let config = try await fetchRuntimeConfigSnapshot()
-            guard config.tunEnabled == true, let stack = await self.preferredTunStack() else { return }
-            guard config.tun?.stack?.caseInsensitiveCompare(stack) != .orderedSame else { return }
+            guard config.tunEnabled == true, let stack = await self.preferredTunStack(),
+                  config.tun?.stack?.caseInsensitiveCompare(stack) != .orderedSame else { return }
 
             let client = try clientOrThrow()
             try await client.requestNoResponse(.patchConfigs(body: ["tun": .object(["stack": .string(stack)])]))
