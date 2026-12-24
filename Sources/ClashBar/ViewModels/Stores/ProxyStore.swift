@@ -15,7 +15,7 @@ final class ProxyStore: ObservableObject {
         willSet { self.publishChangeIfNeeded(current: self.proxyLatencyTesting, next: newValue) }
     }
 
-    var proxyDelaySamples: [String: [Int]] = [:] {
+    var proxyDelaySamples: [String: [ProxyDelaySample]] = [:] {
         willSet { self.publishChangeIfNeeded(current: self.proxyDelaySamples, next: newValue) }
     }
 

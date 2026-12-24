@@ -138,9 +138,16 @@ extension AppViewModel {
         let testURL = group.testUrl?.trimmedNonEmpty ?? defaultHealthcheckURL
         let timeout = group.timeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultHealthcheckTimeoutMilliseconds
         await runRefresh {
-            let response: GroupDelayMeasurement = try await self.clientOrThrow().request(
-                .groupDelay(name: group.name, url: testURL, timeout: timeout))
-            self.applyMeasuredNodeDelays(response.values)
+            let start = Date()
+            var delays: [String: Int] = [:]
+            do {
+                let response: GroupDelayMeasurement = try await self.clientOrThrow().request(
+                    .groupDelay(name: group.name, url: testURL, timeout: timeout))
+                delays = response.values
+            } catch {
+                guard ProxyDelayHistory.isTestFailure(error) else { throw error }
+            }
+            self.applyMeasuredNodeDelays(group.measuredDelays(delays), startedAt: start)
             await self.refreshProxyGroups()
         }
     }
@@ -177,20 +184,28 @@ extension AppViewModel {
         let timeout = proxyGroup?.timeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultHealthcheckTimeoutMilliseconds
 
         await runRefresh {
-            let response: DelayMeasurement = try await self.clientOrThrow().request(
-                .proxyDelay(name: node, url: testURL, timeout: timeout))
-            guard let value = response.value else { return }
-            self.applyMeasuredNodeDelays([node: value])
+            let start = Date()
+            let value: Int
+            do {
+                let response: DelayMeasurement = try await self.clientOrThrow().request(
+                    .proxyDelay(name: node, url: testURL, timeout: timeout))
+                value = response.value ?? 0
+            } catch {
+                guard ProxyDelayHistory.isTestFailure(error) else { throw error }
+                value = 0
+            }
+            self.applyMeasuredNodeDelays([node: value], startedAt: start)
         }
     }
 
-    private func applyMeasuredNodeDelays(_ delays: [String: Int]) {
+    private func applyMeasuredNodeDelays(_ delays: [String: Int], startedAt: Date) {
         guard !delays.isEmpty else { return }
 
+        let now = Date()
         var samples = self.proxyDelaySamples
         for (name, delay) in delays {
             var series = samples[name] ?? []
-            series.append(delay)
+            series.append(ProxyDelaySample(delay: delay, time: now, startedAt: startedAt))
             if series.count > ProxyDelayHistory.limit {
                 series = Array(series.suffix(ProxyDelayHistory.limit))
             }
@@ -218,13 +233,13 @@ extension AppViewModel {
     func delaySamples(group: String, node: String, fallbackToGroupHistory: Bool = false) -> [Int] {
         for name in self.proxySelectionChain(startingAt: node).reversed() {
             if let samples = self.proxyDelaySamples[name], !samples.isEmpty {
-                return samples
+                return samples.map(\.delay)
             }
         }
         if fallbackToGroupHistory {
             for name in self.proxySelectionChain(startingAt: group).reversed() {
                 if let samples = self.proxyDelaySamples[name], !samples.isEmpty {
-                    return samples
+                    return samples.map(\.delay)
                 }
             }
         }

@@ -64,23 +64,20 @@ extension KeyedDecodingContainer where K: CodingKey {
 }
 
 extension KeyedDecodingContainer {
-    func decodeDelayHistory(forKey key: Key, limit: Int = ProxyDelayHistory.limit) -> [Int] {
+    func decodeDelayHistory(forKey key: Key, limit: Int = ProxyDelayHistory.limit) -> [ProxyDelaySample] {
         guard var historyContainer = try? self.nestedUnkeyedContainer(forKey: key) else {
             return []
         }
-        var samples: [Int] = []
+        var samples: [FlexibleDelayHistoryEntry] = []
         while !historyContainer.isAtEnd {
             guard let entry = try? historyContainer.decode(FlexibleDelayHistoryEntry.self) else {
                 break
             }
-            if let delay = entry.delay {
-                samples.append(delay)
+            if entry.delay != nil {
+                samples.append(entry)
             }
         }
-        guard limit > 0, samples.count > limit else {
-            return samples
-        }
-        return Array(samples.suffix(limit))
+        return samples.suffix(limit > 0 ? limit : samples.count).compactMap(\.sample)
     }
 }
 

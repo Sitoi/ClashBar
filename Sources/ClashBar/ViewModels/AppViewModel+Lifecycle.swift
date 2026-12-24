@@ -263,7 +263,13 @@ extension AppViewModel {
             return true
         }
 
-        self.handleConfigValidationFailure(configPath: configPath, details: details)
+        if details.contains("configuration file"), details.contains("is empty") {
+            guard await (try? Task.sleep(for: .milliseconds(500))) != nil else { return false }
+            guard let retry = await self.configValidationFailureDetails(configPath: configPath) else { return true }
+            self.handleConfigValidationFailure(configPath: configPath, details: retry)
+        } else {
+            self.handleConfigValidationFailure(configPath: configPath, details: details)
+        }
         return false
     }
 

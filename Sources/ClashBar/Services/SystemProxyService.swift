@@ -140,7 +140,6 @@ struct SystemProxyService {
     }
 
     func readHelperHealthSnapshot() async -> SystemProxyHelperHealthSnapshot {
-        var processRunning = (try? self.isHelperProcessRunning()) ?? false
         guard ProxyHelperInstaller.installedHelperIsCurrent() else {
             var error: Error = SystemProxyServiceError.helperNotRegistered
             do {
@@ -148,22 +147,22 @@ struct SystemProxyService {
             } catch let environmentError {
                 error = environmentError
             }
-            return self.healthSnapshot(helperInstalled: false, processRunning: processRunning, error: error)
+            return self.healthSnapshot(helperInstalled: false, processRunning: false, error: error)
         }
 
-        if !processRunning {
-            processRunning = await (try? self.triggerHelperDemandLaunchAndWait()) ?? false
+        do {
+            try await self.invokeHelperPing()
+            return self.healthSnapshot(helperInstalled: true, processRunning: true, error: nil)
+        } catch {
+            return self.healthSnapshot(helperInstalled: true, processRunning: false, error: error)
         }
-        return self.healthSnapshot(
-            helperInstalled: true,
-            processRunning: processRunning,
-            error: processRunning ? nil : SystemProxyServiceError.helperStartTimedOut)
     }
 
     func isConfigured(host: String, ports: SystemProxyPorts) async throws -> Bool {
         try self.validateHost(host)
         let resolvedPorts = try self.validateAndResolvePorts(ports, requiresEnabledPort: true)
-        try await self.ensureHelperReadyForUse(installIfNeeded: false)
+        // Called only when restoring an enabled proxy. Allow the same repair as an explicit toggle.
+        try await self.ensureHelperReadyForUse(installIfNeeded: true)
         return try await self.invokeBooleanQuery { helper, completion in
             helper.isSystemProxyConfigured(
                 host: host,
@@ -215,22 +214,34 @@ struct SystemProxyService {
     }
 
     private func ensureHelperReadyForUse(installIfNeeded: Bool) async throws {
-        if ProxyHelperInstaller.installedHelperIsCurrent() {
-            return
-        }
-        guard installIfNeeded else {
-            throw SystemProxyServiceError.helperNotRegistered
-        }
+        try await Self.ensureHelperReady(
+            installed: ProxyHelperInstaller.installedHelperIsCurrent(),
+            installIfNeeded: installIfNeeded,
+            probe: self.triggerHelperDemandLaunchAndWait,
+            install: {
+                try self.validateHelperEnvironment()
+                try await ProxyHelperInstaller.installBundledHelper()
+                guard ProxyHelperInstaller.installedHelperIsCurrent() else {
+                    throw SystemProxyServiceError.helperInstallFailed("Helper version was not recorded.")
+                }
+            })
+    }
 
-        try self.validateHelperEnvironment()
-        try await ProxyHelperInstaller.installBundledHelper()
-        guard ProxyHelperInstaller.installedHelperIsCurrent() else {
-            throw SystemProxyServiceError.helperInstallFailed("Helper version was not recorded.")
-        }
-        if try await self.triggerHelperDemandLaunchAndWait() {
+    static func ensureHelperReady(
+        installed: Bool,
+        installIfNeeded: Bool,
+        probe: () async throws -> Bool,
+        install: () async throws -> Void) async throws
+    {
+        guard installIfNeeded else {
+            guard installed else { throw SystemProxyServiceError.helperNotRegistered }
             return
         }
-        throw SystemProxyServiceError.helperStartTimedOut
+        // launchd can retain an unusable job even when the files and version match.
+        if installed, try await probe() { return }
+        try Task.checkCancellation()
+        try await install()
+        guard try await probe() else { throw SystemProxyServiceError.helperStartTimedOut }
     }
 
     private func healthSnapshot(
@@ -288,17 +299,12 @@ struct SystemProxyService {
     }
 
     private func triggerHelperDemandLaunchAndWait() async throws -> Bool {
-        do {
-            try await self.invokeHelperPing()
-        } catch {
-            guard self.isHelperConnectionFailure(error) else {
-                throw error
-            }
-        }
-
         for attempt in 0..<self.helperLaunchRetryAttempts {
-            if try self.isHelperProcessRunning() {
+            do {
+                try await self.invokeHelperPing()
                 return true
+            } catch {
+                guard self.isHelperConnectionFailure(error) else { throw error }
             }
             if attempt < self.helperLaunchRetryAttempts - 1 {
                 try await Task.sleep(nanoseconds: self.helperLaunchRetryDelayNanoseconds)
@@ -325,20 +331,6 @@ struct SystemProxyService {
             return .success(value())
         }
         return .failure(SystemProxyServiceError.helperOperationFailed(message ?? "Unknown helper error."))
-    }
-
-    private func isHelperProcessRunning() throws -> Bool {
-        let result = try self.runProcessSynchronously(
-            executable: "/usr/bin/pgrep",
-            arguments: ["-x", ProxyHelperConstants.machServiceName])
-        switch result.exitCode {
-        case 0:
-            return true
-        case 1:
-            return false
-        default:
-            throw SystemProxyServiceError.helperOperationFailed(result.combinedOutput)
-        }
     }
 
     private func invokeStateQuery() async throws -> Bool {
@@ -438,39 +430,6 @@ struct SystemProxyService {
             return true
         }
         return false
-    }
-
-    private struct ProcessResult {
-        let exitCode: Int32
-        let stdout: String
-        let stderr: String
-
-        var combinedOutput: String {
-            [self.stderr, self.stdout]
-                .first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? "Unknown command error."
-        }
-    }
-
-    private func runProcessSynchronously(executable: String, arguments: [String]) throws -> ProcessResult {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-
-        do {
-            try process.run()
-            process.waitUntilExit()
-        } catch {
-            throw SystemProxyServiceError.helperOperationFailed(error.localizedDescription)
-        }
-
-        let stdout = String(data: stdoutPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let stderr = String(data: stderrPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        return ProcessResult(exitCode: process.terminationStatus, stdout: stdout, stderr: stderr)
     }
 
     private func invokeHelper<Value: Sendable>(

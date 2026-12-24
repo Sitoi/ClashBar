@@ -9,9 +9,16 @@ extension AppViewModel {
         self.coreUpgradeFeedbackClearTask = nil
         self.coreUpgradeState = .running
 
+        let settings = self.currentEditableSettingsSnapshot()
+        let target = self.remoteMachineStore.activeTarget
+        let previousVersion = self.version
         do {
             let response: CoreUpgradeResponse = try await self.clientOrThrow().request(.upgradeCore)
-            self.applyCoreUpgradeState(self.coreUpgradeState(from: response))
+            let state = self.coreUpgradeState(from: response)
+            if case .succeeded = state {
+                await self.restoreAfterCoreUpgrade(settings, target: target, previousVersion: previousVersion)
+            }
+            self.applyCoreUpgradeState(state)
         } catch {
             self.applyCoreUpgradeState(self.coreUpgradeState(from: error))
         }
@@ -66,9 +73,6 @@ extension AppViewModel {
             return
         case .succeeded:
             self.appendLog(level: "info", message: tr("log.core_upgrade.updated"))
-            Task { [weak self] in
-                await self?.refreshCoreVersionAfterUpgradeIfPossible()
-            }
         case let .alreadyLatest(version):
             if let version, !version.isEmpty {
                 self.version = AppSemanticVersion.normalizedDisplayVersion(from: version)
@@ -128,20 +132,31 @@ extension AppViewModel {
         }
     }
 
-    private func refreshCoreVersionAfterUpgradeIfPossible() async {
-        do {
-            try await Task.sleep(nanoseconds: 750_000_000)
-        } catch {
-            return
+    private func restoreAfterCoreUpgrade(
+        _ settings: EditableSettingsSnapshot,
+        target: MachineTarget,
+        previousVersion: String) async
+    {
+        // The upgrade response may arrive before the old controller exits.
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(for: .milliseconds(750))
+                guard target == self.remoteMachineStore.activeTarget, self.isRuntimeRunning else { return }
+                let info: VersionInfo = try await self.clientOrThrow().request(.version)
+                guard target == self.remoteMachineStore.activeTarget else { return }
+                if info.version == previousVersion, ContinuousClock.now < deadline { continue }
+                self.version = info.version
+                try await self.restoreCoreSettingsAfterUpdate(settings, target: target)
+                return
+            } catch {
+                if Task.isCancelled { return }
+                if error is URLError, ContinuousClock.now < deadline { continue }
+                self.appendLog(level: "error", message: self.tr(
+                    "app.settings.error.save_failed", "upgrade-overlay", error.localizedDescription))
+                return
+            }
         }
-
-        guard !Task.isCancelled else { return }
-
-        do {
-            let versionInfo: VersionInfo = try await self.clientOrThrow().request(.version)
-            guard !Task.isCancelled else { return }
-            self.version = versionInfo.version
-        } catch {}
     }
 
     private func coreUpgradeState(from response: CoreUpgradeResponse) -> CoreUpgradeState {

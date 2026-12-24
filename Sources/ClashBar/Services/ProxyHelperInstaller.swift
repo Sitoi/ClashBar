@@ -17,7 +17,17 @@ enum ProxyHelperInstaller {
         getxattr(path, "com.apple.quarantine", nil, 0, 0, 0) >= 0
     }
 
-    static func installBundledHelper() async throws {
+    @MainActor private static var installation: Task<Void, Error>?
+
+    @MainActor static func installBundledHelper() async throws {
+        if let installation { return try await installation.value }
+        let task = Task { try await self.performInstallation() }
+        self.installation = task
+        defer { self.installation = nil }
+        try await task.value
+    }
+
+    private static func performInstallation() async throws {
         let bundleURL = Bundle.main.bundleURL
         let command = self.installShellCommand(
             sourceBinary: bundleURL.appendingPathComponent(ProxyHelperConstants.helperBundleProgram).path,

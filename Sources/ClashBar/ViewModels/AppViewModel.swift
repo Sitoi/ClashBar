@@ -86,7 +86,7 @@ final class AppViewModel: ObservableObject {
         set { self.proxyStore.proxyLatencyTesting = newValue }
     }
 
-    var proxyDelaySamples: [String: [Int]] {
+    var proxyDelaySamples: [String: [ProxyDelaySample]] {
         get { self.proxyStore.proxyDelaySamples }
         set { self.proxyStore.proxyDelaySamples = newValue }
     }
@@ -396,7 +396,7 @@ final class AppViewModel: ObservableObject {
     var lastAPIRefreshErrorFingerprint: String?
     var didStart = false
     var activatedTabRefreshGeneration: Int = 0
-    var configFileSignatureSnapshot: [String: String] = [:]
+    var configFileSignatureSnapshot: [String: ConfigFileSignature] = [:]
     var pendingConfigChangeRestart = false
     var isLatestAppReleaseCheckInFlight = false
 

@@ -41,7 +41,7 @@ extension AppViewModel {
         do {
             let userAgent = await remoteSubscriptionUserAgent()
             let data = try await downloadRemoteConfigData(from: remoteURL, userAgent: userAgent)
-            try writeConfigData(data, to: targetURL)
+            let didWrite = try writeConfigData(data, to: targetURL)
 
             let subscription = RemoteConfigSubscription(
                 urlString: remoteURL.absoluteString,
@@ -52,7 +52,8 @@ extension AppViewModel {
             let message = tr("log.config.import_remote.success", fileName)
             appendLog(level: "info", message: message)
 
-            if existsAlready, self.shouldAutoReloadCurrentConfig(updatedFileNames: [fileName]) {
+            if didWrite, existsAlready, self.shouldAutoReloadCurrentConfig(updatedFileNames: [fileName]) {
+                self.recordConfigWrite(to: targetURL)
                 await self.reloadConfig()
             }
 
@@ -109,7 +110,7 @@ extension AppViewModel {
                 if didWrite {
                     updatedFileNames.insert(fileName)
                     self.refreshConfigStateAfterMutation()
-                    self.syncConfigSignatureSnapshotToMonitorBaseline()
+                    self.recordConfigWrite(to: targetURL)
                 }
             } catch {
                 guard let refreshedSubscription = self.checkedRemoteConfigSubscription(
@@ -287,7 +288,7 @@ extension AppViewModel {
 
             if didWrite {
                 self.refreshConfigStateAfterMutation()
-                self.syncConfigSignatureSnapshotToMonitorBaseline()
+                self.recordConfigWrite(to: targetURL)
 
                 if self.shouldAutoReloadCurrentConfig(updatedFileNames: [fileName]) {
                     await self.reloadConfig()
@@ -317,7 +318,8 @@ extension AppViewModel {
 
     func reloadConfig() async {
         let actionName = tr("log.action_name.reload_config")
-        let expectedTunEnabled = isTunEnabled
+        let settings = self.currentEditableSettingsSnapshot()
+        let target = self.remoteMachineStore.activeTarget
 
         do {
             ensureAPIClient()
@@ -326,7 +328,7 @@ extension AppViewModel {
                 return
             }
             try await self.clientOrThrow().requestNoResponse(.putConfigs(force: false, path: configPath, payload: nil))
-            try await self.restoreTunAfterConfigReloadIfNeeded(expectedEnabled: expectedTunEnabled)
+            try await self.restoreCoreSettingsAfterUpdate(settings, target: target)
             appendLog(level: "info", message: tr("log.action.success", actionName))
         } catch {
             appendLog(level: "error", message: tr("log.action.failed", actionName, error.localizedDescription))
@@ -522,16 +524,6 @@ extension AppViewModel {
         let trimmed = rawVersion.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != "-" else { return nil }
         return trimmed
-    }
-
-    private func restoreTunAfterConfigReloadIfNeeded(expectedEnabled: Bool) async throws {
-        guard isRuntimeRunning else { return }
-        try await self.patchTunConfig(enable: expectedEnabled)
-        try await self.verifyTunRuntimeState(expectedEnabled: expectedEnabled)
-        if isTunEnabled != expectedEnabled {
-            isTunEnabled = expectedEnabled
-            persistEditableSettingsSnapshot()
-        }
     }
 
     private func upsertRemoteConfigSubscription(for fileName: String, subscription: RemoteConfigSubscription) {

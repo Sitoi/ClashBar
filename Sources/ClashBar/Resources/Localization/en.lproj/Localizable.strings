@@ -312,6 +312,7 @@
 "log.start.failed" = "Failed to start core: %@";
 "log.restart.failed" = "Failed to restart core: %@";
 "log.network.offline_auto_stop" = "Network offline detected. Core stopped and will auto-start after recovery.";
+"log.network.waiting_for_internet" = "Network connected. Waiting for Internet access before restarting the core.";
 "log.network.online_auto_start" = "Network recovered. Auto-starting core.";
 "log.ssid_strategy.monitor_failed" = "SSID monitoring failed: %@";
 "log.ssid_strategy.authorization_required" = "SSID Strategy needs location permission before it can switch configs by Wi-Fi.";

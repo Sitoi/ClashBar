@@ -65,6 +65,6 @@ struct GroupDelayMeasurement: Decodable, Equatable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
-        self.values = (try? container.decode([String: Int].self)) ?? [:]
+        self.values = try container.decode([String: Int].self)
     }
 }

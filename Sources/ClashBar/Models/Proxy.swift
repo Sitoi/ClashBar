@@ -1,7 +1,71 @@
 import Foundation
 
+struct ProxyDelaySample: Equatable {
+    let delay: Int
+    let time: Date?
+    /// Only local measurements have a request window. Mihomo may report the same test on the next poll.
+    var startedAt: Date?
+}
+
+struct FlexibleDelayHistoryEntry: Decodable {
+    let delay: Int?
+    let time: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case delay, time
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.delay = container.decodeFlexibleInt(forKey: .delay)
+        self.time = try? container.decode(String.self, forKey: .time)
+    }
+
+    var sample: ProxyDelaySample? {
+        guard let delay else { return nil }
+        let date = self.time.flatMap {
+            (try? Date($0, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+                ?? (try? Date($0, strategy: .iso8601))
+        }
+        return ProxyDelaySample(delay: delay, time: date)
+    }
+}
+
 enum ProxyDelayHistory {
     static let limit = 4
+
+    static func merge(api: [ProxyDelaySample], previous: [ProxyDelaySample]) -> [ProxyDelaySample] {
+        guard let latest = api.last else { return previous }
+        // Older controllers omit time. A changed history must still displace stale values.
+        guard latest.time != nil else {
+            let known = previous.filter { $0.startedAt == nil }
+            if !known.isEmpty, api.suffix(known.count).elementsEqual(known) { return previous }
+            return Array(api.suffix(self.limit))
+        }
+
+        var samples = api
+        for sample in previous {
+            guard let time = sample.time else { continue }
+            if let start = sample.startedAt {
+                let window = start...max(start, time)
+                if api.contains(where: { $0.delay == sample.delay && window.contains($0.time ?? .distantPast) }) {
+                    continue
+                }
+            } else if api.contains(where: { $0.time == time }) {
+                continue
+            }
+            samples.append(sample)
+        }
+        return Array(samples.sorted { ($0.time ?? .distantPast) < ($1.time ?? .distantPast) }.suffix(self.limit))
+    }
+
+    static func isTestFailure(_ error: Error) -> Bool {
+        if let error = error as? URLError { return error.code == .timedOut }
+        guard case let APIError.statusCode(code, message) = error, code != 401, code != 403,
+              code != 404 else { return false }
+        let detail = message.lowercased()
+        return code == 504 || code == 408 || detail.contains("timeout") || detail.contains("delay test")
+    }
 }
 
 struct ProxyGroupsResponse: Decodable, Equatable {
@@ -17,7 +81,7 @@ struct ProxyGroup: Decodable, Equatable {
     let timeout: Int?
     let icon: String?
     let hidden: Bool?
-    let delayHistory: [Int]
+    let delayHistory: [ProxyDelaySample]
 
     init(
         name: String,
@@ -28,7 +92,7 @@ struct ProxyGroup: Decodable, Equatable {
         timeout: Int? = nil,
         icon: String? = nil,
         hidden: Bool? = nil,
-        delayHistory: [Int] = [])
+        delayHistory: [ProxyDelaySample] = [])
     {
         self.name = name
         self.type = type
@@ -39,6 +103,14 @@ struct ProxyGroup: Decodable, Equatable {
         self.icon = icon.trimmedNonEmpty
         self.hidden = hidden
         self.delayHistory = delayHistory
+    }
+
+    func measuredDelays(_ response: [String: Int]) -> [String: Int] {
+        var delays = response
+        for name in self.all where delays[name] == nil {
+            delays[name] = 0
+        }
+        return delays
     }
 
     private enum CodingKeys: String, CodingKey {

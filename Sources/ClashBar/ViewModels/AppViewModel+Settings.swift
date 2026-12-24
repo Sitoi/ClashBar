@@ -258,13 +258,8 @@ extension AppViewModel {
             skipEmptyValues: true)
         else { return false }
 
-        var body: [String: ConfigPatchValue] = [
-            "mode": .string(overlay.mode.rawValue),
-            "allow-lan": .bool(overlay.allowLan),
-            "ipv6": .bool(overlay.ipv6),
-            "tcp-concurrent": .bool(overlay.tcpConcurrent),
-            "log-level": .string(resolvedLogLevel),
-        ]
+        var body = overlay.coreSettingsPatch
+        body["log-level"] = .string(resolvedLogLevel)
         let tunBody = await self.tunOverlayPatchBody(enabled: overlay.tunEnabled)
         body["tun"] = .object(tunBody)
         for (key, value) in portBody {
@@ -276,5 +271,35 @@ extension AppViewModel {
             syncingKey: syncingKey,
             successMessage: successMessage,
             syncSystemProxyPort: syncSystemProxyPort)
+    }
+
+    func restoreCoreSettingsAfterUpdate(_ snapshot: EditableSettingsSnapshot, target: MachineTarget) async throws {
+        var body = snapshot.coreSettingsPatch
+        let tun = await self.tunOverlayPatchBody(enabled: snapshot.tunEnabled)
+        body["tun"] = .object(tun)
+        try Task.checkCancellation()
+        guard target == self.remoteMachineStore.activeTarget, self.isRuntimeRunning else { return }
+        try await self.clientOrThrow().requestNoResponse(.patchConfigs(body: body.mapValues(\.jsonValue)))
+        guard target == self.remoteMachineStore.activeTarget else { return }
+        try await self.verifyTunRuntimeState(expectedEnabled: snapshot.tunEnabled)
+        guard target == self.remoteMachineStore.activeTarget else { return }
+        self.currentMode = snapshot.mode
+        self.settingsAllowLan = snapshot.allowLan
+        self.settingsIPv6 = snapshot.ipv6
+        self.settingsTCPConcurrent = snapshot.tcpConcurrent
+        self.isTunEnabled = snapshot.tunEnabled
+        self.persistEditableSettingsSnapshot()
+    }
+}
+
+extension EditableSettingsSnapshot {
+    /// Subscription files still control ports and log level on hot reload.
+    var coreSettingsPatch: [String: ConfigPatchValue] {
+        [
+            "mode": .string(self.mode.rawValue),
+            "allow-lan": .bool(self.allowLan),
+            "ipv6": .bool(self.ipv6),
+            "tcp-concurrent": .bool(self.tcpConcurrent),
+        ]
     }
 }

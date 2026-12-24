@@ -314,6 +314,7 @@
 "log.start.failed" = "启动内核失败: %@";
 "log.restart.failed" = "重启内核失败: %@";
 "log.network.offline_auto_stop" = "检测到网络断开，已停止内核；网络恢复后将自动启动。";
+"log.network.waiting_for_internet" = "网络已连接，等待外网可用后再启动内核。";
 "log.network.online_auto_start" = "检测到网络恢复，正在自动启动内核。";
 "log.ssid_strategy.monitor_failed" = "SSID 监听失败: %@";
 "log.ssid_strategy.authorization_required" = "SSID 策略需要定位权限，当前无法根据 Wi-Fi 自动切换配置。";
