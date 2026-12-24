@@ -1,13 +1,15 @@
 import Foundation
 
 public enum ProxyHelperConstants {
-    public static let machServiceName = "com.clashbar.helper"
-    public static let daemonPlistName = "com.clashbar.helper.plist"
-    public static let helperBundleProgram = "Contents/Library/HelperTools/com.clashbar.helper"
-    public static let helperBundlePlist = "Contents/Library/LaunchDaemons/com.clashbar.helper.plist"
-    public static let installedHelperPath = "/Library/PrivilegedHelperTools/com.clashbar.helper"
-    public static let installedPlistPath = "/Library/LaunchDaemons/com.clashbar.helper.plist"
-    public static let installedVersionPath = "/Library/PrivilegedHelperTools/com.clashbar.helper.version"
+    // The SMAppService job from 0.3.4 may still claim the old name at boot.
+    public static let legacyServiceName = "com.clashbar.helper"
+    public static let machServiceName = "com.clashbar.proxyhelper"
+    public static let daemonPlistName = "\(machServiceName).plist"
+    public static let helperBundleProgram = "Contents/Library/HelperTools/\(machServiceName)"
+    public static let helperBundlePlist = "Contents/Library/LaunchDaemons/\(daemonPlistName)"
+    public static let installedHelperPath = "/Library/PrivilegedHelperTools/\(machServiceName)"
+    public static let installedPlistPath = "/Library/LaunchDaemons/\(daemonPlistName)"
+    public static let installedVersionPath = "\(installedHelperPath).version"
     public static let helperVersion = 3
     public static let allowedClientBundleIdentifier = "com.clashbar"
     public static let allowedClientRequirement = "identifier \"\(allowedClientBundleIdentifier)\""

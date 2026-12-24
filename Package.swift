@@ -29,5 +29,5 @@ let package = Package(
             path: "Sources/ProxyHelper/Daemon"),
         .testTarget(
             name: "ClashBarTests",
-            dependencies: ["ClashBar"]),
+            dependencies: ["ClashBar", "ProxyHelperShared"]),
     ])

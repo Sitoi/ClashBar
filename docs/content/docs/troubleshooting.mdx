@@ -14,6 +14,8 @@ description: 安装、内核、系统代理、节点、订阅、GEO 与 API 鉴�
 3. 当前已选中一份有效配置（见配置发现规则）。
 4. 「日志」中无配置校验失败或端口占用错误。
 
+如果日志提示 7890 端口被占用，请检查其他代理软件是否仍在后台运行。可用 `sudo lsof -nP -iTCP:7890 -sTCP:LISTEN` 查看监听进程，包括以 root 身份运行的内核。使用其他端口时请替换命令中的端口号。
+
 含 Core / 无 Core 构建差异见 [快速开始 · 准备 Mihomo 内核](/docs/quick-start#2-准备-mihomo-内核)。可用「打开内核目录」核对路径。
 
 ## macOS 提示「已损坏」或「无法验证开发者」
@@ -36,18 +38,35 @@ sudo xattr -r -d com.apple.quarantine /Applications/ClashBar.app
 
 1. 使用打包后的应用，并位于 `/Applications`。
 2. 再开一次系统代理。第一次会要求管理员密码；取消后需要再开一次才会重新询问。
-3. 若系统提示允许后台项目，到 **系统设置 → 通用 → 登录项** 允许该 helper。允许一次即可，更新 app 不用重复。
+3. 若系统提示允许后台项目，到 **系统设置 → 通用 → 登录项** 允许该 helper。从旧版迁移到新的后台服务时可能需要再次授权。
 4. 退出其它 mihomo / Clash 系客户端。
 5. 执行一次 **重启内核**，再开系统代理。
 6. 仍失败时在「日志」中查看关键错误并提交 Issue。
 
-删除 ClashBar 前，如需卸掉已经安装的 helper：
+### 从旧版本升级后，重启电脑又提示 Helper 未启动
+
+ClashBar 0.3.4 及更早版本通过 SMAppService 注册后台项目。0.3.5 和 0.3.6 改用 LaunchDaemon，仍沿用 `com.clashbar.helper`。部分 macOS 13 用户的旧后台记录在重启后会占用同名服务，反复切换登录项也可能无效。
+
+包含迁移修复的版本使用独立的 `com.clashbar.proxyhelper`。将新版放进 `/Applications`，打开系统代理并按提示授权。安装程序在启动新服务后清理 ClashBar 旧版的服务和安装文件。即使旧后台记录仍在，新版也使用独立的服务名。无需重置系统的后台项目数据库。
+
+可在重启后检查新版服务和旧版记录。
 
 ```bash
-sudo launchctl bootout system/com.clashbar.helper
-sudo rm -f /Library/LaunchDaemons/com.clashbar.helper.plist \
-  /Library/PrivilegedHelperTools/com.clashbar.helper \
-  /Library/PrivilegedHelperTools/com.clashbar.helper.version
+launchctl print system/com.clashbar.proxyhelper
+launchctl print system/com.clashbar.helper
+```
+
+旧服务提示找不到属于正常现象。新版按需启动，空闲时可能没有运行中的进程。如果新版也找不到，或启用代理后仍显示 `spawn failed`，请附上 ClashBar 版本、macOS 版本及新版服务的 `path`、`state` 和 `last exit code` 提交反馈。
+
+### 卸载系统代理 Helper
+
+先关闭系统代理并退出 ClashBar。以下命令适用于使用新服务名的版本。卸载 0.3.5 或 0.3.6 时，将命令中的 `com.clashbar.proxyhelper` 替换为 `com.clashbar.helper`。
+
+```bash
+sudo launchctl bootout system/com.clashbar.proxyhelper
+sudo rm -f /Library/LaunchDaemons/com.clashbar.proxyhelper.plist \
+  /Library/PrivilegedHelperTools/com.clashbar.proxyhelper \
+  /Library/PrivilegedHelperTools/com.clashbar.proxyhelper.version
 ```
 
 ## 配置导入或重载失败
