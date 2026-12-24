@@ -336,7 +336,8 @@ final class AppViewModel: ObservableObject {
     }
 
     var isModeSwitchEnabled: Bool {
-        (self.isRemoteTarget || self.processManager.isRunning) && self.apiStatus == .healthy
+        !self.isPerformingRemoteCoreAction && (self.isRemoteTarget || self.processManager.isRunning)
+            && self.apiStatus == .healthy
     }
 
     var isTunToggleEnabled: Bool {

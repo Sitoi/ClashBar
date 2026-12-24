@@ -77,6 +77,7 @@ enum Endpoint {
     case closeConnection(id: String)
     case flushFakeIPCache
     case flushDNSCache
+    case restartCore
     case upgradeCore
     case upgradeGeo
 
@@ -92,7 +93,7 @@ enum Endpoint {
             .patch
         case .closeAllConnections, .closeConnection:
             .delete
-        case .flushFakeIPCache, .flushDNSCache, .upgradeCore, .upgradeGeo:
+        case .flushFakeIPCache, .flushDNSCache, .restartCore, .upgradeCore, .upgradeGeo:
             .post
         }
     }
@@ -125,6 +126,7 @@ enum Endpoint {
         case let .closeConnection(id): "/connections/\(id.urlPathSegmentEscaped)"
         case .flushFakeIPCache: "/cache/fakeip/flush"
         case .flushDNSCache: "/cache/dns/flush"
+        case .restartCore: "/restart"
         case .upgradeCore: "/upgrade"
         case .upgradeGeo: "/upgrade/geo"
         }
@@ -174,8 +176,10 @@ enum Endpoint {
              let .proxyDelay(_, _, timeout),
              let .proxyProviderProxyHealthcheck(_, _, _, timeout):
             max(5, TimeInterval(timeout) / 1000.0 + 2)
-        case .upgradeCore, .upgradeGeo:
+        case .putConfigs, .upgradeCore, .upgradeGeo:
             60
+        case .restartCore:
+            10
         default:
             2
         }

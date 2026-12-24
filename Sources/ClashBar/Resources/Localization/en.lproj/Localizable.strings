@@ -62,6 +62,16 @@
 "ui.startup.local" = "Local";
 "ui.startup.dashboard" = "Remote";
 "ui.settings.app_mode" = "App mode";
+"ui.remote.core_menu" = "Remote core actions";
+"ui.remote.reload" = "Reload Remote Config";
+"ui.remote.restart" = "Restart Remote Core";
+"ui.remote.confirm_restart" = "Restart Mihomo on “%@”?";
+"ui.remote.restart_warning" = "This will temporarily interrupt all proxy connections on this machine.";
+"ui.remote.reloaded" = "Remote configuration reloaded";
+"ui.remote.reconnected" = "Remote core reconnected";
+"ui.remote.failed" = "Could not complete “%@”";
+"ui.remote.timeout" = "The remote controller is still unavailable. ClashBar will keep reconnecting.";
+"ui.remote.unsupported" = "This remote controller does not support the operation.";
 "ui.dashboard.setup" = "Add your remote Mihomo API address and secret to switch proxies, track traffic and manage connections.";
 "ui.dashboard.auth_failed" = "Authentication failed. Check the API secret in Manage Machines.";
 "ui.dashboard.unavailable" = "Cannot reach the remote API. Check the address and network. Retrying automatically.";

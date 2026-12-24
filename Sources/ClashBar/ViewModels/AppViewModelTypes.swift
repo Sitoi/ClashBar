@@ -47,6 +47,7 @@ enum CoreActionState {
     case starting
     case stopping
     case restarting
+    case reloading
 }
 
 enum CoreUpgradeState: Equatable {

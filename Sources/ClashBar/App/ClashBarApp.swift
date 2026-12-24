@@ -92,7 +92,14 @@ private struct AppCommands: Commands {
                     .disabled(!self.session.isModeSwitchEnabled)
                 }
             }
-            if !self.session.showsDashboard {
+            if self.session.isRemoteTarget {
+                Divider()
+                ForEach(RemoteCoreAction.allCases, id: \.self) { action in
+                    Button(self.tr(action.titleKey)) { self.session.requestRemoteCoreAction(action) }
+                        .keyboardShortcut("r", modifiers: action == .restart ? [.command, .shift] : .command)
+                        .disabled(!self.session.canPerformRemoteCoreAction)
+                }
+            } else if !self.session.showsDashboard {
                 Divider()
 
                 Button(self.tr("ui.quick.copy_terminal")) { self.session.copyLocalProxyCommand() }

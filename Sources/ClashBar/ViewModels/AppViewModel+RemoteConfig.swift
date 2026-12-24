@@ -317,6 +317,7 @@ extension AppViewModel {
     }
 
     func reloadConfig() async {
+        guard !self.showsDashboard else { return }
         let actionName = tr("log.action_name.reload_config")
         let settings = self.currentEditableSettingsSnapshot()
         let target = self.remoteMachineStore.activeTarget
@@ -327,6 +328,7 @@ extension AppViewModel {
                 appendLog(level: "error", message: tr("log.start.no_config"))
                 return
             }
+            guard !self.showsDashboard, target == self.remoteMachineStore.activeTarget else { return }
             try await self.clientOrThrow().requestNoResponse(.putConfigs(force: false, path: configPath, payload: nil))
             try await self.restoreCoreSettingsAfterUpdate(settings, target: target)
             appendLog(level: "info", message: tr("log.action.success", actionName))

@@ -150,7 +150,7 @@ extension AppViewModel {
     }
 
     func updateDataAcquisitionPolicy() {
-        guard !self.needsRemoteMachine else { return }
+        guard !self.needsRemoteMachine, !self.isPerformingRemoteCoreAction else { return }
         guard self.isRemoteTarget || self.processManager.isRunning else {
             self.ensurePeriodicTasksForCurrentVisibility()
             mediumFrequencyIntervalNanoseconds = foregroundMediumFrequencyIntervalNanoseconds
@@ -169,7 +169,7 @@ extension AppViewModel {
     }
 
     func refreshForActivatedTab(_ tab: RootTab, generation: Int? = nil) async {
-        guard self.isRemoteTarget || self.processManager.isRunning else { return }
+        guard !self.isPerformingRemoteCoreAction, self.isRemoteTarget || self.processManager.isRunning else { return }
 
         func shouldContinueRefresh() -> Bool {
             guard let generation else { return true }

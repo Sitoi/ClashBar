@@ -64,6 +64,16 @@
 "ui.startup.local" = "本地模式";
 "ui.startup.dashboard" = "远程模式";
 "ui.settings.app_mode" = "应用模式";
+"ui.remote.core_menu" = "远程内核操作";
+"ui.remote.reload" = "重载远程配置";
+"ui.remote.restart" = "重启远程内核";
+"ui.remote.confirm_restart" = "重启「%@」上的 Mihomo？";
+"ui.remote.restart_warning" = "这会暂时中断该机器上的所有代理连接。";
+"ui.remote.reloaded" = "已重载远程配置";
+"ui.remote.reconnected" = "远程内核已重新连接";
+"ui.remote.failed" = "无法完成「%@」";
+"ui.remote.timeout" = "远程控制器暂未恢复，ClashBar 会继续尝试连接。";
+"ui.remote.unsupported" = "当前远程控制器不支持此操作。";
 "ui.dashboard.setup" = "添加远程 Mihomo 的 API 地址和密钥，即可切换节点、查看流量和管理连接。";
 "ui.dashboard.auth_failed" = "远程认证失败，请在机器管理中检查 API 密钥。";
 "ui.dashboard.unavailable" = "无法连接远程 API，请检查地址和网络。正在自动重试。";

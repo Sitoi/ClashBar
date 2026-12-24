@@ -75,10 +75,9 @@ struct MenuBarHeaderView: TranslatingView {
                     self.compactTopIcon("server.rack", label: self.tr("ui.machine.manage"), toneOverride: nativeInfo) {
                         self.showRemoteMachineManager = true
                     }
+                    .disabled(!self.appViewModel.canSwitchMachine)
                     if self.appViewModel.isRemoteTarget {
-                        self.compactTopIcon("arrow.clockwise", label: self.tr("ui.dashboard.reconnect")) {
-                            self.appViewModel.startPolling()
-                        }
+                        self.remoteCoreMenu
                     }
                 } else {
                     self.compactTopIcon(
@@ -124,6 +123,46 @@ struct MenuBarHeaderView: TranslatingView {
                     self.isSwitchingMachine = false
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var remoteCoreMenu: some View {
+        if self.appViewModel.isPerformingRemoteCoreAction {
+            ProgressView()
+                .controlSize(.small)
+                .frame(width: 20, height: 20)
+                .help(self.tr("app.primary.processing"))
+        } else {
+            AttachedPopoverMenu(width: 210, expandAnchor: false) { _ in
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(self.nativeInfo)
+                    .frame(width: 20, height: 20)
+            } content: { dismiss in
+                AttachedPopoverMenuItem(
+                    title: self.tr("ui.dashboard.reconnect"),
+                    leadingSymbol: "network",
+                    leadingTint: self.nativeInfo)
+                {
+                    dismiss()
+                    self.appViewModel.startPolling()
+                }
+                AttachedPopoverMenuDivider()
+                ForEach(RemoteCoreAction.allCases, id: \.self) { action in
+                    AttachedPopoverMenuItem(
+                        title: self.tr(action.titleKey),
+                        leadingSymbol: action.symbol,
+                        leadingTint: action == .restart ? self.nativeWarning : self.nativeInfo)
+                    {
+                        dismiss()
+                        self.appViewModel.requestRemoteCoreAction(action)
+                    }
+                    .disabled(!self.appViewModel.canPerformRemoteCoreAction)
+                }
+            }
+            .help(self.tr("ui.remote.core_menu"))
+            .accessibilityLabel(self.tr("ui.remote.core_menu"))
         }
     }
 

@@ -24,6 +24,9 @@ private final class ManagedTestCore: MihomoControlling {
 private final class DashboardStub: URLProtocol, @unchecked Sendable {
     static let requests = OSAllocatedUnfairLock(initialState: [String]())
     static let patches = OSAllocatedUnfairLock(initialState: [Data]())
+    static let reloadBody = OSAllocatedUnfairLock(initialState: Data())
+    static let restarting = OSAllocatedUnfairLock(initialState: false)
+    static let rejectRestart = OSAllocatedUnfairLock(initialState: false)
 
     private func readBody() -> Data {
         if let body = self.request.httpBody { return body }
@@ -66,7 +69,27 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
             let data = self.readBody()
             Self.patches.withLock { $0.append(data) }
         }
+        var status = authorized ? 200 : 401
+        if authorized, operation == "PUT /configs" {
+            let data = self.readBody()
+            Self.reloadBody.withLock { $0 = data }
+            Self.patches.withLock { $0.removeAll() }
+            status = url.query == "force=true" ? 204 : 400
+        }
+        if authorized, operation == "POST /restart" {
+            if Self.rejectRestart.withLock({ $0 }) {
+                status = 405
+            } else {
+                Self.restarting.withLock { $0 = true }
+            }
+        }
+        if operation == "GET /version", Self.restarting.withLock({ $0 }) {
+            Self.restarting.withLock { $0 = false }
+            status = 503
+        }
         let body = switch operation {
+        case "PUT /configs": ""
+        case "POST /restart": #"{"status":"ok"}"#
         case "GET /version": #"{"version":"v1.19.32","meta":true}"#
         case "GET /configs": self.configResponse()
         case "GET /providers/proxies": #"{"providers":{"Nodes":{"name":"Nodes","vehicleType":"HTTP"}}}"#
@@ -77,7 +100,7 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
         }
         guard let response = HTTPURLResponse(
             url: url,
-            statusCode: authorized ? 200 : 401,
+            statusCode: status,
             httpVersion: nil,
             headerFields: nil) else { return }
         self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -86,6 +109,7 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
     }
 }
 
+@Suite(.serialized)
 @MainActor
 struct DashboardTests {
     @Test func `restores last remote and never falls back to local`() throws {
@@ -232,6 +256,69 @@ struct DashboardTests {
         let expected = ["port": 8888, "socks-port": 8889, "redir-port": 8890, "tproxy-port": 8891]
         #expect(try JSONDecoder().decode([String: Int].self, from: saved) == expected)
         #expect(model.remotePortEdits.isEmpty)
+    }
+
+    @Test func `remote reload and restart never use a local path or replay a restart`() async throws {
+        let key = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DashboardStub.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let directory = WorkingDirectoryManager(homeDirectory: FileManager.default.temporaryDirectory
+            .appendingPathComponent(key))
+        let store = RemoteMachineStore(session: session, defaults: defaults)
+        store.startupMode = .dashboard
+        let model = self.makeModel(directory: directory, store: store)
+        defer { model.cancelOwnedTasks() }
+        model.start()
+        #expect(!model.canPerformRemoteCoreAction)
+        let machine = RemoteMachine(
+            name: "Router",
+            host: "router.test",
+            port: 443,
+            secret: "test-secret",
+            useHTTPS: true)
+        store.addMachine(machine)
+        model.activateRemoteDashboard(machine)
+        model.startupRefreshTask?.cancel()
+        model.apiClient = MihomoAPIService(
+            controller: machine.controllerAddress,
+            secret: machine.secret,
+            session: session)
+        await model.refreshFromAPI(includeSlowCalls: false)
+        model.editRemotePort(.mixed, text: "9111")
+        #expect(!model.canPerformRemoteCoreAction)
+        await model.applyProxyPorts()
+        #expect(model.remoteConfig?.mixedPort == 9111)
+        DashboardStub.requests.withLock { $0.removeAll() }
+        try await model.performRemoteCoreAction(.reload)
+        let data = DashboardStub.reloadBody.withLock { $0 }
+        #expect(try JSONDecoder().decode([String: String].self, from: data) == ["path": ""])
+        #expect(model.remoteConfig?.mixedPort == 7777)
+        #expect(model.ruleItems.first?.payload == "example.test")
+        #expect(!model.isCoreActionProcessing)
+
+        try await model.performRemoteCoreAction(.restart)
+        let calls = DashboardStub.requests.withLock { $0 }
+        #expect(calls.filter { $0 == "PUT /configs" }.count == 1)
+        #expect(calls.filter { $0 == "POST /restart" }.count == 1)
+        #expect(calls.filter { $0 == "GET /version" }.count == 2)
+        #expect(!calls.contains("PATCH /configs"))
+        #expect(model.canPerformRemoteCoreAction)
+        #expect(model.isRuntimeRunning)
+        #expect(model.apiStatus == .healthy)
+        #expect(!FileManager.default.fileExists(atPath: directory.coreDirectoryURL.path))
+
+        DashboardStub.rejectRestart.withLock { $0 = true }
+        defer { DashboardStub.rejectRestart.withLock { $0 = false } }
+        do {
+            try await model.performRemoteCoreAction(.restart)
+            Issue.record("Expected an unsupported restart error")
+        } catch APIError.statusCode(405, _) {}
+        #expect(model.canSwitchMachine)
+        #expect(model.coreActionState == .idle)
     }
 
     @Test func `dashboard starts without core and uses remote API`() async throws {

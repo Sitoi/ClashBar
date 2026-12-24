@@ -104,6 +104,7 @@ struct MenuBarRootView: TranslatingView {
 
             ScrollView(.vertical) {
                 self.measuredTabContent(for: self.rootViewModel.currentTab)
+                    .disabled(self.appViewModel.isPerformingRemoteCoreAction)
             }
             .scrollIndicators(.hidden)
             .frame(maxWidth: .infinity, alignment: .topLeading)
