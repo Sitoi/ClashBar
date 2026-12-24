@@ -182,7 +182,11 @@ struct MenuBarRootView: TranslatingView {
     func tabBody(for tab: RootTab) -> some View {
         switch tab {
         case .proxy:
-            ProxyTabView(rootViewModel: self.rootViewModel)
+            if self.appViewModel.needsRemoteMachine {
+                self.dashboardSetup
+            } else {
+                ProxyTabView(rootViewModel: self.rootViewModel)
+            }
         case .rules:
             RulesTabView()
         case .connections:
@@ -190,7 +194,7 @@ struct MenuBarRootView: TranslatingView {
         case .logs:
             LogsTabView()
         case .system:
-            SystemTabView()
+            SystemTabView(showRemoteMachineManager: self.$showRemoteMachineManager)
         }
     }
 
@@ -240,7 +244,32 @@ struct MenuBarRootView: TranslatingView {
                 y: T.Shadow.standard.y)
     }
 
+    private var dashboardSetup: some View {
+        VStack(spacing: T.space8) {
+            Image(systemName: "network")
+                .font(.system(size: 32, weight: .light))
+                .foregroundStyle(self.nativeAccent)
+            Text(self.tr("ui.startup.dashboard"))
+                .font(.app(size: T.FontSize.title3, weight: .semibold))
+            Text(self.tr("ui.dashboard.setup"))
+                .font(.app(size: T.FontSize.body, weight: .regular))
+                .foregroundStyle(self.nativeSecondaryLabel)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                self.showRemoteMachineManager = true
+            } label: {
+                Label(self.tr("ui.machine.add"), systemImage: "plus")
+            }
+            .appBorderedButtonStyle(prominent: true)
+            .controlSize(.large)
+        }
+        .frame(maxWidth: .infinity)
+        .padding()
+    }
+
     func refreshDerivedData(for tab: RootTab) {
+        guard !self.appViewModel.showsDashboard else { return }
         switch tab {
         case .proxy:
             Task { await self.appViewModel.refreshSystemProxyHelperRuntimeSnapshot() }

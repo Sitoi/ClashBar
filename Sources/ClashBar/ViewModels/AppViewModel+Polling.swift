@@ -54,7 +54,7 @@ extension AppViewModel {
                 intervalProvider: { $0.mediumFrequencyIntervalNanoseconds },
                 operation: { await $0.refreshMediumFrequency() })
         }
-        if lowFrequencyTask == nil {
+        if !self.showsDashboard, lowFrequencyTask == nil {
             lowFrequencyTask = self.startPeriodicTask(
                 intervalProvider: { $0.lowFrequencyIntervalNanoseconds },
                 operation: { await $0.refreshLowFrequency() })
@@ -93,6 +93,7 @@ extension AppViewModel {
     }
 
     func setActiveMenuTab(_ tab: RootTab) {
+        guard self.visibleTabs.contains(tab) else { return }
         let changed = activeMenuTab != tab
         activeMenuTab = tab
         self.updateDataAcquisitionPolicy()
@@ -134,7 +135,7 @@ extension AppViewModel {
             self.foregroundLowFrequencyOtherTabsIntervalNanoseconds
         }
 
-        let memoryEnabled = activeTab == .proxy
+        let memoryEnabled = activeTab == .proxy || (self.isRemoteTarget && activeTab == .connections)
         let connectionsEnabled = activeTab == .proxy || activeTab == .connections
         let logsEnabled = activeTab == .logs
 
@@ -149,6 +150,7 @@ extension AppViewModel {
     }
 
     func updateDataAcquisitionPolicy() {
+        guard !self.needsRemoteMachine else { return }
         guard self.isRemoteTarget || self.processManager.isRunning else {
             self.ensurePeriodicTasksForCurrentVisibility()
             mediumFrequencyIntervalNanoseconds = foregroundMediumFrequencyIntervalNanoseconds
@@ -180,7 +182,7 @@ extension AppViewModel {
         case .proxy:
             await self.refreshMediumFrequency()
             guard shouldContinueRefresh() else { return }
-            if proxyProvidersDetail.isEmpty || ruleItems.isEmpty {
+            if !self.showsDashboard, proxyProvidersDetail.isEmpty || ruleItems.isEmpty {
                 await refreshProvidersAndRules()
             }
         case .rules:
@@ -209,7 +211,8 @@ extension AppViewModel {
     }
 
     private func refreshMediumFrequency() async {
-        await runRefresh {
+        guard !self.needsRemoteMachine else { return }
+        await runRefresh(isDashboardRefresh: self.isRemoteTarget) {
             let client = try self.clientOrThrow()
             async let versionTask: VersionInfo = client.request(.version)
             async let configTask: ConfigSnapshot = client.request(.getConfigs)
@@ -224,6 +227,7 @@ extension AppViewModel {
                     proxyGroupsTask,
                     providersTask)
 
+                guard client === self.apiClient, !Task.isCancelled else { return }
                 self.version = versionInfo.version
                 self.applyRuntimeConfigSnapshot(configSnapshot)
                 self.noteProxyProvidersAPIAvailability(error: providersResult.error)
@@ -232,6 +236,7 @@ extension AppViewModel {
                     proxyProviders: providersResult.providers)
             } else {
                 let (versionInfo, configSnapshot) = try await (versionTask, configTask)
+                guard client === self.apiClient, !Task.isCancelled else { return }
                 self.version = versionInfo.version
                 self.applyRuntimeConfigSnapshot(configSnapshot)
             }
@@ -241,6 +246,7 @@ extension AppViewModel {
     func fetchRuntimeConfigSnapshot() async throws -> ConfigSnapshot {
         let client = try clientOrThrow()
         let config: ConfigSnapshot = try await client.request(.getConfigs)
+        guard client === self.apiClient else { throw CancellationError() }
         self.applyRuntimeConfigSnapshot(config)
         return config
     }
@@ -249,6 +255,12 @@ extension AppViewModel {
         let remoteMode = normalizeMode(config.mode)
         if let remoteMode {
             currentMode = remoteMode
+        }
+        if self.isRemoteTarget {
+            self.applyExternalUIConfiguration(
+                hasURL: config.externalUIURL.trimmedNonEmpty != nil,
+                name: config.externalUIName)
+            return
         }
         logLevel = config.logLevel ?? logLevel
 
@@ -260,10 +272,10 @@ extension AppViewModel {
 
         tunStack = config.tun?.stack?.trimmedNonEmpty ?? tunStack
 
-        if !self.isRemoteTarget, let externalController = config.externalController {
+        if let externalController = config.externalController {
             applyExternalControllerFromConfig(externalController)
         }
-        if self.isRemoteTarget || config.externalUIURL != nil || config.externalUIName != nil {
+        if config.externalUIURL != nil || config.externalUIName != nil {
             self.applyExternalUIConfiguration(
                 hasURL: config.externalUIURL.trimmedNonEmpty != nil,
                 name: config.externalUIName)
@@ -349,18 +361,15 @@ extension AppViewModel {
     }
 
     private func refreshLowFrequency() async {
+        guard !self.showsDashboard else { return }
         switch activeMenuTab {
         case .proxy:
             await refreshProvidersAndRules()
-            if !self.isRemoteTarget {
-                await self.refreshSystemProxyStatus()
-            }
+            await self.refreshSystemProxyStatus()
         case .rules:
             await refreshProvidersAndRules()
         case .system:
-            if !self.isRemoteTarget {
-                await self.refreshSystemProxyStatus()
-            }
+            await self.refreshSystemProxyStatus()
         case .connections, .logs:
             break
         }
@@ -373,6 +382,7 @@ extension AppViewModel {
             async let providersTask = self.fetchProxyProvidersSummarySafely(client: client)
 
             let (resolvedGroups, providersResult) = try await (groupsTask, providersTask)
+            guard client === self.apiClient, !Task.isCancelled else { return }
             self.noteProxyProvidersAPIAvailability(error: providersResult.error)
             self.applyProxyGroupsResponse(resolvedGroups, proxyProviders: providersResult.providers)
         }
@@ -537,15 +547,31 @@ extension AppViewModel {
 }
 
 extension AppViewModel {
-    func runRefresh(_ block: () async throws -> Void) async {
+    func runRefresh(isDashboardRefresh: Bool = false, _ block: () async throws -> Void) async {
+        guard !self.needsRemoteMachine, !Task.isCancelled else { return }
+        self.ensureAPIClient()
+        let client = self.apiClient
         do {
-            self.ensureAPIClient()
             try await block()
+            guard client === self.apiClient, !Task.isCancelled else { return }
+            if isDashboardRefresh {
+                if self.statusText != "Running" { self.statusText = "Running" }
+                if self.dashboardError != nil { self.dashboardError = nil }
+            }
             if self.apiStatus != .healthy {
                 self.apiStatus = .healthy
             }
             self.lastAPIRefreshErrorFingerprint = nil
         } catch {
+            guard client === self.apiClient, !Task.isCancelled else { return }
+            if isDashboardRefresh {
+                self.statusText = "Failed"
+                if case APIError.statusCode(401, _) = error {
+                    self.dashboardError = self.tr("ui.dashboard.auth_failed")
+                } else {
+                    self.dashboardError = self.tr("ui.dashboard.unavailable")
+                }
+            }
             if self.apiStatus != .degraded {
                 self.apiStatus = .degraded
             }

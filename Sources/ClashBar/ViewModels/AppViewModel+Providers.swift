@@ -227,6 +227,7 @@ extension AppViewModel {
                 ruleProvidersTask,
                 rulesTask)
 
+            guard client === self.apiClient, !Task.isCancelled else { return }
             let filteredProxyProviders = proxyProviders.providers.filter { key, detail in
                 self.shouldIncludeProxyProvider(named: key, detail: detail)
             }

@@ -56,6 +56,15 @@
 "ui.mode.global" = "Global";
 "ui.mode.direct" = "Direct";
 
+"ui.startup.title" = "How would you like to use ClashBar?";
+"ui.startup.description" = "Local mode manages Mihomo on this Mac and can also connect to remote machines. Remote only connects to an existing dashboard API without installing a local core or proxy helper. You can change the startup mode in Settings.";
+"ui.startup.local" = "Local";
+"ui.startup.dashboard" = "Remote only";
+"ui.startup.next" = "Next launch";
+"ui.dashboard.setup" = "Add your remote Mihomo API address and secret to switch proxies, track traffic and manage connections.";
+"ui.dashboard.auth_failed" = "Authentication failed. Check the API secret in Manage Machines.";
+"ui.dashboard.unavailable" = "Cannot reach the remote API. Check the address and network. Retrying automatically.";
+"ui.dashboard.reconnect" = "Reconnect to remote machine";
 "ui.machine.local" = "Local";
 "ui.machine.manage" = "Manage Remote Machines";
 "ui.machine.add" = "Add Machine";

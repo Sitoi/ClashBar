@@ -8,6 +8,17 @@ final class AppViewModel: ObservableObject {
         didSet { self.refreshMenuBarDisplaySnapshotIfNeeded() }
     }
 
+    @Published var isRemoteOnly = false
+    @Published var dashboardError: String?
+
+    var showsDashboard: Bool { self.isRemoteOnly || self.isRemoteTarget }
+    var needsRemoteMachine: Bool { self.isRemoteOnly && !self.isRemoteTarget }
+
+    var visibleTabs: [RootTab] {
+        if self.needsRemoteMachine { return [.proxy, .system] }
+        return self.showsDashboard ? [.proxy, .connections, .system] : RootTab.allCases
+    }
+
     @Published var version: String = "-"
     @Published var controller: String = "127.0.0.1:9090"
     @Published var externalControllerDisplay: String = "127.0.0.1:9090"
@@ -252,7 +263,8 @@ final class AppViewModel: ObservableObject {
     }
 
     var isRuntimeRunning: Bool {
-        self.processManager.isRunning || self.statusText.caseInsensitiveCompare("running") == .orderedSame
+        if self.showsDashboard { return self.isRemoteTarget && self.statusText == "Running" }
+        return self.processManager.isRunning || self.statusText.caseInsensitiveCompare("running") == .orderedSame
     }
 
     var menuBarSymbolName: String {
@@ -325,7 +337,7 @@ final class AppViewModel: ObservableObject {
     }
 
     var isTunToggleEnabled: Bool {
-        (self.isRemoteTarget || self.isRuntimeRunning) && !self.isCoreActionProcessing && !self.isTunSyncing
+        !self.showsDashboard && self.isRuntimeRunning && !self.isCoreActionProcessing && !self.isTunSyncing
     }
 
     var autoStartCoreEnabled: Bool {
@@ -486,7 +498,6 @@ final class AppViewModel: ObservableObject {
         applyAppAppearance()
         configureStreamCoordinator()
         refreshLaunchAtLoginStatus()
-        self.configureManagedProcessCallbacks()
     }
 
     isolated deinit {

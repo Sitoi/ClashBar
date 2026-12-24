@@ -175,8 +175,9 @@ extension AppViewModel {
 
     func handleApplicationDidBecomeActive() {
         self.refreshLaunchAtLoginStatus()
+        guard self.didStart, !self.showsDashboard else { return }
         self.handleSSIDStrategyAppDidBecomeActive()
-        guard !self.isRemoteTarget, self.hasSystemProxyOpenIntent else { return }
+        guard self.hasSystemProxyOpenIntent else { return }
 
         Task { [weak self] in
             guard let self else { return }

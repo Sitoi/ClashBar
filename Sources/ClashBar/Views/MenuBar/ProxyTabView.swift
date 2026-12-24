@@ -39,8 +39,6 @@ struct ProxyTabView: TranslatingView {
 
     @EnvironmentObject var appViewModel: AppViewModel
     @EnvironmentObject var proxyStore: ProxyStore
-    @EnvironmentObject var trafficStore: TrafficStore
-    @EnvironmentObject var connectionsStore: ConnectionsStore
     @ObservedObject var rootViewModel: ProxyGroupsViewModel
 
     @AppStorage("clashbar.proxy.group.sort_nodes_by_latency") var sortGroupNodesByLatency: Bool = false
@@ -348,93 +346,16 @@ struct ProxyTabView: TranslatingView {
 
     var proxyTabBody: some View {
         VStack(alignment: .leading, spacing: T.space6) {
-            self.trafficOverview
-            self.proxyQuickRows
-            if !self.proxyStore.sortedProxyProviderNames.isEmpty {
-                proxyProvidersSection
+            if !self.appViewModel.showsDashboard {
+                TrafficOverviewView()
+                self.proxyQuickRows
+                if !self.proxyStore.sortedProxyProviderNames.isEmpty {
+                    proxyProvidersSection
+                }
             }
             proxyGroupsSection
         }
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    var trafficOverview: some View {
-        let sparklineHeight: CGFloat = 64
-        let sparklineHorizontalInset = T.space4
-
-        return ZStack {
-            TrafficSparklineView(
-                upValues: self.trafficStore.trafficHistoryUp,
-                downValues: self.trafficStore.trafficHistoryDown)
-                .frame(height: sparklineHeight)
-                .padding(.horizontal, sparklineHorizontalInset)
-
-            VStack(spacing: 0) {
-                HStack(spacing: T.space6) {
-                    self.cornerMetric(
-                        symbol: "link",
-                        value: "\(self.connectionsStore.connectionsCount)",
-                        color: nativeIndigo)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    self.cornerMetric(
-                        symbol: "arrow.up.circle",
-                        value: ValueFormatter.speedAndTotal(
-                            rate: self.trafficStore.traffic.up,
-                            total: self.trafficStore.displayUpTotal),
-                        color: nativeInfo,
-                        iconTrailing: true)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: T.space6) {
-                    self.cornerMetric(
-                        symbol: "memorychip",
-                        value: ValueFormatter.bytesInteger(self.trafficStore.memory.inuse),
-                        color: nativeTeal)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    self.cornerMetric(
-                        symbol: "arrow.down.circle",
-                        value: ValueFormatter.speedAndTotal(
-                            rate: self.trafficStore.traffic.down,
-                            total: self.trafficStore.displayDownTotal),
-                        color: nativePositive.opacity(T.Opacity.solid),
-                        iconTrailing: true)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
-            }
-            .padding(.horizontal, T.space4)
-            .padding(.vertical, T.space2)
-        }
-        .frame(height: sparklineHeight)
-        .padding(.top, T.space2)
-    }
-
-    func cornerMetric(
-        symbol: String,
-        value: String,
-        color: Color,
-        iconTrailing: Bool = false) -> some View
-    {
-        let icon = Image(systemName: symbol)
-            .font(.app(size: T.FontSize.caption, weight: .semibold))
-            .foregroundStyle(color)
-        let text = Text(value)
-            .font(.app(size: T.FontSize.body, weight: .regular))
-            .foregroundStyle(nativeSecondaryLabel)
-            .lineLimit(1)
-            .minimumScaleFactor(T.minimumScale)
-
-        return HStack(spacing: iconTrailing ? T.space1 : T.space2) {
-            if iconTrailing {
-                text; icon
-            } else {
-                icon; text
-            }
-        }
     }
 
     var proxyQuickRows: some View {
@@ -443,45 +364,32 @@ struct ProxyTabView: TranslatingView {
         let showManagedTargetAction = localTargetDisplay != managedTargetDisplay
 
         return VStack(spacing: 0) {
-            if self.appViewModel.isRemoteTarget {
-                self.quickRowContent(
-                    title: self.tr("ui.quick.switch_config"),
-                    symbol: "doc.text",
-                    foreground: nativePurple)
-                {
-                    Text(self.tr("ui.machine.remote_readonly"))
-                        .font(.app(size: T.FontSize.caption, weight: .regular))
-                        .lineLimit(1)
-                        .foregroundStyle(nativeTertiaryLabel)
-                }
-            } else {
-                AttachedPopoverMenu(
-                    onWillPresent: {
-                        self.appViewModel.refreshRemoteConfigMenuStates()
-                    },
-                    label: { _ in
-                        self.quickRowContent(
-                            title: self.tr("ui.quick.switch_config"),
-                            symbol: "doc.text",
-                            foreground: nativePurple)
-                        {
-                            HStack(spacing: T.space2) {
-                                Text(self.appViewModel.selectedConfigName)
-                                    .font(.app(size: T.FontSize.caption, weight: .regular))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .foregroundStyle(nativeSecondaryLabel)
-                                Image(systemName: "chevron.right")
-                                    .font(.app(size: T.FontSize.caption, weight: .medium))
-                                    .foregroundStyle(nativeTertiaryLabel)
-                            }
+            AttachedPopoverMenu(
+                onWillPresent: {
+                    self.appViewModel.refreshRemoteConfigMenuStates()
+                },
+                label: { _ in
+                    self.quickRowContent(
+                        title: self.tr("ui.quick.switch_config"),
+                        symbol: "doc.text",
+                        foreground: nativePurple)
+                    {
+                        HStack(spacing: T.space2) {
+                            Text(self.appViewModel.selectedConfigName)
+                                .font(.app(size: T.FontSize.caption, weight: .regular))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .foregroundStyle(nativeSecondaryLabel)
+                            Image(systemName: "chevron.right")
+                                .font(.app(size: T.FontSize.caption, weight: .medium))
+                                .foregroundStyle(nativeTertiaryLabel)
                         }
-                    },
-                    content: { dismiss in
-                        self.configMenuContent(dismiss: dismiss)
-                    })
-                    .buttonStyle(.plain)
-            }
+                    }
+                },
+                content: { dismiss in
+                    self.configMenuContent(dismiss: dismiss)
+                })
+                .buttonStyle(.plain)
 
             self.systemProxyQuickToggleRow
 
@@ -672,9 +580,6 @@ struct ProxyTabView: TranslatingView {
     var systemProxyScopeLabel: String? {
         if self.appViewModel.isSystemProxyUsingRemoteCore {
             return self.tr("ui.machine.remote_label")
-        }
-        if self.appViewModel.isRemoteTarget {
-            return self.tr("ui.machine.local_label")
         }
         return nil
     }

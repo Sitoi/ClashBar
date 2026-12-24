@@ -84,13 +84,12 @@ final class ConnectionsViewModel: ObservableObject {
         from connections: [ConnectionSummary],
         searchText: (ConnectionSummary) -> String)
     {
-        let source = connections.prefix(120)
         let keyword = self.filterText.trimmed
 
         let filtered: [ConnectionSummary] = if keyword.isEmpty, self.transportFilter == .all {
-            Array(source)
+            connections
         } else {
-            source.filter { connection in
+            connections.filter { connection in
                 guard self.transportFilter.matches(connection.metadata?.network) else { return false }
                 guard keyword.isEmpty || searchText(connection).localizedStandardContains(keyword) else {
                     return false

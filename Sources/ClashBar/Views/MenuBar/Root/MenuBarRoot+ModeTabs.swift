@@ -65,8 +65,21 @@ extension MenuBarRootView {
 
     var modeAndTabSection: some View {
         VStack(spacing: T.space2) {
-            self.modeSwitcher
+            if !self.appViewModel.needsRemoteMachine {
+                self.modeSwitcher
+            }
             self.topTabs
+            if self.appViewModel.isRemoteTarget, self.rootViewModel.currentTab != .system {
+                if let error = self.appViewModel.dashboardError {
+                    Label(error, systemImage: "wifi.exclamationmark")
+                        .font(.app(size: T.FontSize.caption, weight: .medium))
+                        .foregroundStyle(self.nativeWarning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, T.space8)
+                } else {
+                    TrafficOverviewView()
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -142,7 +155,7 @@ extension MenuBarRootView {
 
     var topTabs: some View {
         HStack(spacing: T.space2) {
-            ForEach(RootTab.allCases, id: \.self) { tab in
+            ForEach(self.appViewModel.visibleTabs, id: \.self) { tab in
                 self.tabSegmentButton(tab)
             }
         }

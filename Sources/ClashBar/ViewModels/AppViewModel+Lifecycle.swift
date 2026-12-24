@@ -18,7 +18,7 @@ extension AppViewModel {
     }
 
     func startCore(trigger: StartTrigger = .manual) async {
-        guard !self.isRemoteTarget else { return }
+        guard !self.showsDashboard else { return }
         guard !isCoreActionProcessing else { return }
         if trigger == .manual {
             shouldResumeCoreAfterNetworkRecovery = false
@@ -89,7 +89,7 @@ extension AppViewModel {
     }
 
     func stopCore(trigger: StopTrigger = .manual) async {
-        guard !self.isRemoteTarget else { return }
+        guard !self.showsDashboard else { return }
         guard !isCoreActionProcessing else { return }
         if trigger == .manual {
             shouldResumeCoreAfterNetworkRecovery = false
@@ -112,7 +112,7 @@ extension AppViewModel {
     }
 
     func restartCore(trigger: ProviderRefreshTrigger = .restart) async {
-        guard !self.isRemoteTarget else { return }
+        guard !self.showsDashboard else { return }
         guard !isCoreActionProcessing else { return }
         coreActionState = .restarting
         defer { coreActionState = .idle }
@@ -194,6 +194,7 @@ extension AppViewModel {
 
     func shutdownForTermination() {
         self.prepareForTermination()
+        guard !self.isRemoteOnly else { return }
         self.systemProxyService.clearBlocking(timeout: 2.0)
         if processManager.isRunning {
             self.processManager.stopImmediately()
@@ -233,7 +234,9 @@ extension AppViewModel {
     }
 
     private func prepareForTermination() {
-        self.defaults.set(self.isSystemProxyEnabled, forKey: self.systemProxyEnabledOnQuitKey)
+        if !self.isRemoteOnly {
+            self.defaults.set(self.isSystemProxyEnabled, forKey: self.systemProxyEnabledOnQuitKey)
+        }
         self.cancelOwnedTasks()
         self.flushPendingMihomoLogsIfNeeded()
         self.clashbarLogStore?.flush()

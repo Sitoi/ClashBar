@@ -5,8 +5,12 @@ extension MenuBarRootView {
         topHeaderHeight > 0 && modeAndTabSectionHeight > 0 && footerBarHeight > 0
     }
 
+    private var dashboardConnections: Bool {
+        self.appViewModel.isRemoteTarget && self.rootViewModel.currentTab == .connections
+    }
+
     private var hasResolvedCurrentTabLayout: Bool {
-        self.hasMeasuredFixedSections && self.currentTabContentHeight > 0
+        self.hasMeasuredFixedSections && (self.currentTabContentHeight > 0 || self.dashboardConnections)
     }
 
     private var fixedSectionHeight: CGFloat {
@@ -23,7 +27,8 @@ extension MenuBarRootView {
 
     var tabScrollAreaHeight: CGFloat {
         guard self.hasResolvedCurrentTabLayout else { return self.fallbackTabScrollAreaHeight }
-        return min(max(1, self.currentTabContentHeight), self.availableTabScrollAreaHeight)
+        let preferred = self.dashboardConnections ? 380 : self.currentTabContentHeight
+        return min(max(1, preferred), self.availableTabScrollAreaHeight)
     }
 
     var resolvedPanelHeight: CGFloat {

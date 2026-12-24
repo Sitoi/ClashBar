@@ -37,6 +37,18 @@ extension AppViewModel {
         }
         streamCoordinator.onDisconnect = { [weak self] key, message in
             guard let self else { return }
+            if self.isRemoteTarget {
+                switch key {
+                case StreamKind.traffic.key:
+                    self.resetPendingTrafficSnapshotState()
+                    self.traffic = TrafficSnapshot(up: 0, down: 0)
+                case StreamKind.memory.key: self.memory = MemorySnapshot(inuse: 0)
+                case StreamKind.connections.key:
+                    self.connectionsStore.connections = []
+                    self.connectionsStore.connectionsCount = 0
+                default: break
+                }
+            }
             let label = StreamKind.allCases.first(where: { $0.key == key })?.label ?? key
             self.appendLog(
                 level: "error", message: tr("log.stream.disconnected", tr(label), message))
@@ -217,6 +229,10 @@ extension AppViewModel {
     }
 
     private func applyTrafficSnapshot(_ snapshot: TrafficSnapshot) {
+        // When the panel is closed, only the traffic stream can signal recovery.
+        if self.isRemoteTarget, !self.isPanelPresented, self.statusText == "Failed" {
+            self.statusText = "Running"
+        }
         self.traffic = snapshot
         self.appendTrafficHistory(up: snapshot.up, down: snapshot.down)
         guard self.isPanelPresented else { return }
@@ -231,13 +247,14 @@ extension AppViewModel {
     }
 
     private func applyConnectionsSnapshot(_ snapshot: ConnectionsSnapshot) {
-        let totalCount = snapshot.totalCount
+        let totalCount = snapshot.connections.count
         if connectionsStore.connectionsCount != totalCount {
             connectionsStore.connectionsCount = totalCount
         }
 
-        if connectionsStore.connections != snapshot.connections {
-            connectionsStore.connections = snapshot.connections
+        let retained = snapshot.retainedConnections(forDashboard: self.isRemoteTarget)
+        if connectionsStore.connections != retained {
+            connectionsStore.connections = retained
         }
     }
 

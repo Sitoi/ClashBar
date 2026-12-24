@@ -166,6 +166,7 @@ extension AppViewModel {
     }
 
     func clientOrThrow() throws -> MihomoAPIService {
+        guard !self.needsRemoteMachine else { throw APIError.invalidURL }
         if apiClient == nil {
             ensureAPIClient()
         }

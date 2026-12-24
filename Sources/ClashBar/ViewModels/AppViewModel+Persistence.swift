@@ -70,6 +70,7 @@ extension AppViewModel {
     }
 
     func ensureAPIClient() {
+        guard !self.needsRemoteMachine else { return }
         if let apiClient {
             apiClient.updateCredentials(controller: controller, secret: controllerSecret)
         } else {
@@ -79,7 +80,7 @@ extension AppViewModel {
 
     func persistEditableSettingsSnapshot() {
         guard !suppressSettingsPersistence else { return }
-        guard !self.isRemoteTarget else { return }
+        guard !self.showsDashboard else { return }
         self.encodeToDefaults(currentEditableSettingsSnapshot(), key: editableSettingsSnapshotKey)
     }
 

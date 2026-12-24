@@ -15,6 +15,8 @@ private struct SettingsSelectionRowConfiguration<Option: Hashable> {
 
 struct SystemTabView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
+    @EnvironmentObject var remoteMachineStore: RemoteMachineStore
+    @Binding var showRemoteMachineManager: Bool
     @State private var isExceptionsExpanded = false
 
     func settingsCardHeader(_ title: String, symbol: String) -> some View {
@@ -313,7 +315,72 @@ struct SystemTabView: TranslatingView {
     }
 
     var body: some View {
-        let isRemote = self.appViewModel.isRemoteTarget
+        if self.appViewModel.showsDashboard {
+            VStack(spacing: 0) {
+                self.settingsCardHeader(self.tr("ui.startup.dashboard"), symbol: "network")
+                Button {
+                    self.showRemoteMachineManager = true
+                } label: {
+                    HStack {
+                        self.settingsRowLabel(symbol: "server.rack", title: self.tr("ui.machine.manage"))
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(self.nativeSecondaryLabel)
+                    }
+                    .menuRowPadding(vertical: T.space6)
+                }
+                .buttonStyle(.plain)
+                self.settingsToggleRow(
+                    self.tr("ui.settings.launch_at_login"),
+                    symbol: "person.crop.circle.badge.checkmark",
+                    isOn: Binding(
+                        get: { self.appViewModel.launchAtLoginEnabled },
+                        set: { self.appViewModel.applyLaunchAtLogin($0) }))
+                self.appPreferences
+            }
+        } else {
+            self.localSettings
+        }
+    }
+
+    @ViewBuilder
+    private var appPreferences: some View {
+        let mode = self.remoteMachineStore.startupMode ?? .local
+        self.settingsSelectionRow(.init(
+            title: self.tr("ui.startup.next"),
+            symbol: "rectangle.connected.to.line.below",
+            valueText: self.tr(mode.titleKey),
+            options: StartupMode.allCases,
+            optionTitle: { self.tr($0.titleKey) },
+            isSelected: { $0 == mode },
+            onSelect: { self.remoteMachineStore.startupMode = $0 }))
+        self.settingsSelectionRow(.init(
+            title: self.tr("ui.settings.menu_bar_style"),
+            symbol: "menubar.rectangle",
+            valueText: self.statusBarModeLabel(self.appViewModel.statusBarDisplayMode),
+            options: StatusBarDisplayMode.allCases,
+            optionTitle: self.statusBarModeLabel,
+            isSelected: { self.appViewModel.statusBarDisplayMode == $0 },
+            onSelect: { self.appViewModel.statusBarDisplayMode = $0 }))
+        self.settingsSelectionRow(.init(
+            title: self.tr("ui.settings.language"),
+            symbol: "character.book.closed",
+            valueText: self.appViewModel.uiLanguage == .zhHans ? self.tr("ui.language.zh_hans") : self
+                .tr("ui.language.en"),
+            options: AppLanguage.allCases,
+            optionTitle: { $0 == .zhHans ? self.tr("ui.language.zh_hans") : self.tr("ui.language.en") },
+            isSelected: { self.appViewModel.uiLanguage == $0 },
+            onSelect: self.appViewModel.setUILanguage))
+        self.settingsSelectionRow(.init(
+            title: self.tr("ui.settings.appearance"),
+            symbol: "circle.lefthalf.filled",
+            valueText: self.appearanceModeLabel(self.appViewModel.appearanceMode),
+            options: AppAppearanceMode.allCases,
+            optionTitle: self.appearanceModeLabel,
+            isSelected: { self.appViewModel.appearanceMode == $0 },
+            onSelect: self.appViewModel.setAppearanceMode))
+    }
+
+    private var localSettings: some View {
         let proxyPortFields: [(titleKey: String, symbol: String, text: Binding<String>)] = [
             ("ui.settings.port.port", "network", $appViewModel.settingsPort),
             ("ui.settings.port.socks", "wave.3.right", self.$appViewModel.settingsSocksPort),
@@ -365,46 +432,18 @@ struct SystemTabView: TranslatingView {
                 { await self.appViewModel.flushDNSCache() }),
         ]
         let selectedLogLevel = self.appViewModel.stringValue(for: .logLevel)
-        let systemProxyExceptionsTitle = isRemote
-            ? "\(tr("ui.section.system_proxy_exceptions")) (\(tr("ui.machine.local_label")))"
-            : self.tr("ui.section.system_proxy_exceptions")
-
         return VStack(alignment: .leading, spacing: T.space6) {
             VStack(spacing: 0) {
                 self.settingsCardHeader(
-                    isRemote ? self.tr("ui.section.local_app_settings") : self.tr("ui.section.basic_settings"),
+                    self.tr("ui.section.basic_settings"),
                     symbol: "slider.horizontal.3")
                 ForEach(localOnlyItems, id: \.id) { item in
                     self.settingsToggleRow(
-                        isRemote ? "\(item.title) (\(self.tr("ui.machine.local_label")))" : item.title,
+                        item.title,
                         symbol: item.symbol,
                         isOn: item.isOn)
                 }
-                self.settingsSelectionRow(.init(
-                    title: self.tr("ui.settings.menu_bar_style"),
-                    symbol: "menubar.rectangle",
-                    valueText: self.statusBarModeLabel(self.appViewModel.statusBarDisplayMode),
-                    options: StatusBarDisplayMode.allCases,
-                    optionTitle: self.statusBarModeLabel,
-                    isSelected: { self.appViewModel.statusBarDisplayMode == $0 },
-                    onSelect: { self.appViewModel.statusBarDisplayMode = $0 }))
-                self.settingsSelectionRow(.init(
-                    title: self.tr("ui.settings.language"),
-                    symbol: "character.book.closed",
-                    valueText: self.appViewModel.uiLanguage == .zhHans ? self.tr("ui.language.zh_hans") : self
-                        .tr("ui.language.en"),
-                    options: AppLanguage.allCases,
-                    optionTitle: { $0 == .zhHans ? self.tr("ui.language.zh_hans") : self.tr("ui.language.en") },
-                    isSelected: { self.appViewModel.uiLanguage == $0 },
-                    onSelect: self.appViewModel.setUILanguage))
-                self.settingsSelectionRow(.init(
-                    title: self.tr("ui.settings.appearance"),
-                    symbol: "circle.lefthalf.filled",
-                    valueText: self.appearanceModeLabel(self.appViewModel.appearanceMode),
-                    options: AppAppearanceMode.allCases,
-                    optionTitle: self.appearanceModeLabel,
-                    isSelected: { self.appViewModel.appearanceMode == $0 },
-                    onSelect: self.appViewModel.setAppearanceMode))
+                self.appPreferences
                 self.settingsSelectionRow(.init(
                     title: self.tr("ui.settings.log_level"),
                     symbol: "text.alignleft",
@@ -421,7 +460,7 @@ struct SystemTabView: TranslatingView {
                     HStack(spacing: T.space8) {
                         self.settingsRowLabel(
                             symbol: "arrowshape.turn.up.right.circle",
-                            title: systemProxyExceptionsTitle)
+                            title: self.tr("ui.section.system_proxy_exceptions"))
                             .layoutPriority(1)
                         Spacer(minLength: 0)
                         HStack(spacing: T.space2) {
@@ -512,7 +551,7 @@ struct SystemTabView: TranslatingView {
 
             VStack(spacing: 0) {
                 self.settingsCardHeader(
-                    isRemote ? self.tr("ui.section.core_settings_remote") : self.tr("ui.section.core_settings"),
+                    self.tr("ui.section.core_settings"),
                     symbol: "gearshape.2")
                 ForEach(coreToggleItems, id: \.id) { item in
                     self.settingsToggleRow(

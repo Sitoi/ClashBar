@@ -9,6 +9,7 @@ extension AppViewModel {
         modeSwitchInFlight = true
         defer { modeSwitchInFlight = false }
 
+        let machine = self.remoteMachineStore.activeTarget
         let previous = currentMode
         currentMode = target
         persistEditableSettingsSnapshot()
@@ -17,6 +18,7 @@ extension AppViewModel {
             try await self.clientOrThrow()
                 .requestNoResponse(.patchConfigs(body: ["mode": .string(target.rawValue)]))
         } catch {
+            guard machine == self.remoteMachineStore.activeTarget else { return }
             currentMode = previous
             persistEditableSettingsSnapshot()
             appendLog(
@@ -29,6 +31,7 @@ extension AppViewModel {
     }
 
     func toggleSystemProxy(_ enabled: Bool) async {
+        guard !self.showsDashboard else { return }
         isProxySyncing = true
         self.systemProxyEnableIntentInFlight = enabled
         self.clearSystemProxyOpenFailureHint()
@@ -138,15 +141,17 @@ extension AppViewModel {
         let testURL = group.testUrl?.trimmedNonEmpty ?? defaultHealthcheckURL
         let timeout = group.timeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultHealthcheckTimeoutMilliseconds
         await runRefresh {
+            let client = try self.clientOrThrow()
             let start = Date()
             var delays: [String: Int] = [:]
             do {
-                let response: GroupDelayMeasurement = try await self.clientOrThrow().request(
+                let response: GroupDelayMeasurement = try await client.request(
                     .groupDelay(name: group.name, url: testURL, timeout: timeout))
                 delays = response.values
             } catch {
                 guard ProxyDelayHistory.isTestFailure(error) else { throw error }
             }
+            guard client === self.apiClient, !Task.isCancelled else { return }
             self.applyMeasuredNodeDelays(group.measuredDelays(delays), startedAt: start)
             await self.refreshProxyGroups()
         }
@@ -184,16 +189,18 @@ extension AppViewModel {
         let timeout = proxyGroup?.timeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultHealthcheckTimeoutMilliseconds
 
         await runRefresh {
+            let client = try self.clientOrThrow()
             let start = Date()
             let value: Int
             do {
-                let response: DelayMeasurement = try await self.clientOrThrow().request(
+                let response: DelayMeasurement = try await client.request(
                     .proxyDelay(name: node, url: testURL, timeout: timeout))
                 value = response.value ?? 0
             } catch {
                 guard ProxyDelayHistory.isTestFailure(error) else { throw error }
                 value = 0
             }
+            guard client === self.apiClient, !Task.isCancelled else { return }
             self.applyMeasuredNodeDelays([node: value], startedAt: start)
         }
     }

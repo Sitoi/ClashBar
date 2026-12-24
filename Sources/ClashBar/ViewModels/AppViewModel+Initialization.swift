@@ -44,7 +44,20 @@ extension AppViewModel {
 
     func start() {
         guard !self.didStart else { return }
+        if self.remoteMachineStore.startupMode == nil {
+            // Existing installations retain local startup, including unattended login launches.
+            let hasLocalSetup = self.defaults.string(forKey: self.selectedConfigKey) != nil
+                || self.defaults.string(forKey: self.lastSuccessfulConfigPathKey) != nil || self.autoStartCore
+            self.remoteMachineStore.startupMode = hasLocalSetup ? .local : self.chooseStartupMode()
+        }
+        self.isRemoteOnly = self.remoteMachineStore.startupMode == .dashboard
         self.didStart = true
+        if self.isRemoteOnly {
+            self.activateRemoteDashboard(self.remoteMachineStore.dashboardMachine)
+            return
+        }
+        self.remoteMachineStore.resetActiveTarget()
+        self.configureManagedProcessCallbacks()
         self.bootstrapDirectoriesAndLogs()
         self.performDeferredInitialization()
     }
@@ -57,7 +70,6 @@ extension AppViewModel {
         restartRemoteConfigBackgroundTasksIfNeeded()
         self.ssidStrategyRules = loadPersistedSSIDStrategyRules()
         self.pruneSSIDStrategyRulesIfNeeded()
-        self.remoteMachineStore.resetActiveTarget()
         if let configPath = self.configService.selectedConfig?.path {
             _ = self.applyExternalControllerFromSelectedConfigFile(configPath: configPath)
         } else {
@@ -75,7 +87,9 @@ extension AppViewModel {
         self.startupRefreshTask = Task { [weak self] in
             guard let self else { return }
             await self.refreshFromAPI(includeSlowCalls: true)
+            guard !Task.isCancelled, !self.showsDashboard else { return }
             await self.applyPendingAppLaunchSettingsOverlayIfNeeded()
+            guard !Task.isCancelled, !self.showsDashboard else { return }
             self.seedCoreFeatureRecoveryFromPersistedQuitState()
             if self.hasSystemProxyOpenIntent {
                 await self.refreshSystemProxyHelperStatus()

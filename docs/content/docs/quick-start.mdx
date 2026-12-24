@@ -35,9 +35,13 @@ brew uninstall --zap --cask clashbar
 
 手动安装时可直接将 `ClashBar.app` 移入废纸篓；运行时数据目录见下文与 [配置与订阅](/docs/configuration)。
 
-## 安装与使用前注意事项
+## 选择启动模式
 
-这些不是可选项，很多时候决定能不能正常用：
+首次使用可选择 **本地模式** 或 **纯远程模式**。如果只需要连接已有的 Mihomo API，选 **纯远程模式**，按 [远程机器](/docs/remote-machine) 添加控制器即可。可以跳过下方的本地内核、配置和系统代理步骤。
+
+已有用户可在 **设置 → 下次启动模式** 中修改选择，退出并重新打开 ClashBar 后生效。
+
+## 本地模式使用前注意事项
 
 1. **同一时间只保留一个** mihomo / Clash 系客户端接管系统代理。请先退出 ClashX、Clash Verge、Clash Nyanpasu、Clash Party、FlClash 等同类软件。
 2. 系统代理依赖打包后的 `.app`。优先使用 Release 的 `.app` / `.dmg`，并把应用放到 `/Applications` 后再打开。

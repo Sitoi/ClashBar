@@ -14,7 +14,7 @@ enum TunModeError: LocalizedError {
 @MainActor
 extension AppViewModel {
     func toggleTunMode(_ enabled: Bool) async {
-        guard !isTunSyncing else { return }
+        guard !self.showsDashboard, !isTunSyncing else { return }
         guard enabled != isTunEnabled else { return }
 
         isTunSyncing = true

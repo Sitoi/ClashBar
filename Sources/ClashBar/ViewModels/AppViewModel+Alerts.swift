@@ -93,6 +93,15 @@ extension AppViewModel {
         return needles.contains { lower.contains($0) }
     }
 
+    func chooseStartupMode() -> StartupMode {
+        let choice = self.runModalAlert(
+            style: .informational,
+            message: self.tr("ui.startup.title"),
+            informative: self.tr("ui.startup.description"),
+            buttons: [self.tr(StartupMode.local.titleKey), self.tr(StartupMode.dashboard.titleKey)])
+        return choice == .alertSecondButtonReturn ? .dashboard : .local
+    }
+
     func presentInitialNoCoreSetupGuideIfNeeded() {
         guard self.shouldPresentInitialNoCoreSetupGuide() else { return }
         guard !didPresentInitialNoCoreSetupGuide else { return }
@@ -111,7 +120,7 @@ extension AppViewModel {
     }
 
     func shouldPresentInitialNoCoreSetupGuide() -> Bool {
-        guard self.shouldDeferAutoStartForMissingManagedCore() else { return false }
+        guard !self.isRemoteOnly, self.shouldDeferAutoStartForMissingManagedCore() else { return false }
         guard !defaults.bool(forKey: initialNoCoreSetupGuideShownKey) else { return false }
         return true
     }
