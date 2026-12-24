@@ -15,6 +15,8 @@ extension AppViewModel {
     private func teardownStreams() {
         mediumFrequencyTask?.cancel()
         lowFrequencyTask?.cancel()
+        trafficWatchdogTask?.cancel()
+        trafficWatchdogTask = nil
         for kind in StreamKind.allCases {
             cancelStream(kind)
         }
@@ -59,6 +61,46 @@ extension AppViewModel {
                 intervalProvider: { $0.lowFrequencyIntervalNanoseconds },
                 operation: { await $0.refreshLowFrequency() })
         }
+    }
+
+    private func startTrafficStreamWatchdogIfNeeded() {
+        guard self.trafficWatchdogTask == nil else { return }
+        let watchdogInterval = self.trafficWatchdogIntervalNanoseconds
+        self.trafficWatchdogTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: watchdogInterval)
+                } catch {
+                    return
+                }
+                await self?.enforceTrafficStreamFreshnessIfNeeded()
+            }
+        }
+    }
+
+    private func enforceTrafficStreamFreshnessIfNeeded() {
+        guard self.isRemoteTarget || self.processManager.isRunning else { return }
+        guard self.statusBarDisplayMode != .iconOnly || self.isPanelPresented else { return }
+        guard self.webSocketTask(for: .traffic) == nil
+            || self.streamCoordinator.isStreamStale(
+                key: StreamKind.traffic.key,
+                minimumIdleInterval: self.trafficStreamStalenessInterval)
+        else { return }
+
+        self.reactivateNetworkReachabilityMonitoringIfStale()
+        self.logTrafficStreamRecoveryThrottled()
+        self.startTrafficStream()
+    }
+
+    private func logTrafficStreamRecoveryThrottled() {
+        let now = Date()
+        if let lastLoggedAt = self.lastTrafficStreamWatchdogLogAt,
+           now.timeIntervalSince(lastLoggedAt) < self.trafficWatchdogLogThrottleInterval
+        {
+            return
+        }
+        self.lastTrafficStreamWatchdogLogAt = now
+        self.appendLog(level: "info", message: tr("log.stream.traffic_recovered"))
     }
 
     func refreshFromAPI(includeSlowCalls: Bool) async {
@@ -166,6 +208,7 @@ extension AppViewModel {
         lowFrequencyIntervalNanoseconds = policy.lowFrequencyIntervalNanoseconds
         self.ensurePeriodicTasksForCurrentVisibility()
         self.applyStreamPolicy(policy)
+        self.startTrafficStreamWatchdogIfNeeded()
     }
 
     func refreshForActivatedTab(_ tab: RootTab, generation: Int? = nil) async {

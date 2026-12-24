@@ -398,6 +398,7 @@
 "log.providers.api_unavailable" = "Providers 刷新跳过: API 不可用（%@）";
 "log.stream.start_failed" = "%@ WS 启动失败: %@";
 "log.stream.disconnected" = "%@ WS 已断开: %@";
+"log.stream.traffic_recovered" = "流量数据长时间未更新，已自动重连流量 WS";
 "log.system_proxy.read_failed" = "读取系统代理状态失败: %@";
 "log.launch_at_login.toggle_failed" = "切换开机自启失败: %@";
 "log.action.success" = "%@: 成功";

@@ -7,6 +7,8 @@ final class StreamCoordinator {
     var streamReconnectAttempts: [String: Int] = [:]
     var streamLastDisconnectLogAt: [String: Date] = [:]
     var streamLastDisconnectLogMessage: [String: String] = [:]
+    var streamStartedAt: [String: Date] = [:]
+    var streamLastPayloadAt: [String: Date] = [:]
 
     let baseDelayNanoseconds: UInt64
     let maxDelayNanoseconds: UInt64
@@ -38,6 +40,7 @@ final class StreamCoordinator {
             let ws = try makeWebSocket()
             self.streamWebSocketTasks[key] = ws
             ws.resume()
+            self.streamStartedAt[key] = Date()
 
             let task = Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -163,6 +166,17 @@ final class StreamCoordinator {
 
     private func markPayloadReceived(for key: String) {
         self.streamReconnectAttempts[key] = 0
+        self.streamLastPayloadAt[key] = Date()
+    }
+
+    func isStreamStale(key: String, minimumIdleInterval: TimeInterval) -> Bool {
+        guard let startedAt = self.streamStartedAt[key] else { return false }
+
+        let now = Date()
+        guard now.timeIntervalSince(startedAt) >= minimumIdleInterval else { return false }
+
+        guard let lastPayloadAt = self.streamLastPayloadAt[key] else { return true }
+        return now.timeIntervalSince(lastPayloadAt) >= minimumIdleInterval
     }
 
     private func shouldLogDisconnect(key: String, message: String) -> Bool {
@@ -189,5 +203,7 @@ final class StreamCoordinator {
         self.streamReconnectAttempts.removeValue(forKey: key)
         self.streamLastDisconnectLogAt.removeValue(forKey: key)
         self.streamLastDisconnectLogMessage.removeValue(forKey: key)
+        self.streamStartedAt.removeValue(forKey: key)
+        self.streamLastPayloadAt.removeValue(forKey: key)
     }
 }

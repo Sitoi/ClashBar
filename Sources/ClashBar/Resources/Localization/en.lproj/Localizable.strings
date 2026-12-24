@@ -396,6 +396,7 @@
 "log.providers.api_unavailable" = "Providers refresh skipped: API unavailable (%@)";
 "log.stream.start_failed" = "%@ WS start failed: %@";
 "log.stream.disconnected" = "%@ WS disconnected: %@";
+"log.stream.traffic_recovered" = "Traffic data was stale; traffic WS reconnected automatically";
 "log.system_proxy.read_failed" = "Read system proxy status failed: %@";
 "log.launch_at_login.toggle_failed" = "Launch-at-login toggle failed: %@";
 "log.action.success" = "%@: success";
