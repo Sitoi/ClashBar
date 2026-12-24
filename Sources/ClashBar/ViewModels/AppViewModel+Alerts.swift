@@ -93,6 +93,14 @@ extension AppViewModel {
         return needles.contains { lower.contains($0) }
     }
 
+    func confirmSwitchToRemoteMode() -> Bool {
+        self.runModalAlert(
+            style: .warning,
+            message: self.tr("ui.remote.confirm_switch"),
+            informative: self.tr("ui.remote.switch_warning"),
+            buttons: [self.tr("ui.action.cancel"), self.tr("ui.remote.switch")]) == .alertSecondButtonReturn
+    }
+
     func chooseStartupMode() -> StartupMode {
         let choice = self.runModalAlert(
             style: .informational,

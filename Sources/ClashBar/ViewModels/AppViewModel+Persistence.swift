@@ -75,7 +75,7 @@ extension AppViewModel {
         if let apiClient {
             apiClient.updateCredentials(controller: controller, secret: controllerSecret)
         } else {
-            apiClient = MihomoAPIService(controller: controller, secret: controllerSecret)
+            apiClient = MihomoAPIService(controller: controller, secret: controllerSecret, session: self.apiSession)
         }
     }
 

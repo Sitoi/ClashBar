@@ -15,7 +15,11 @@ private final class ManagedTestCore: MihomoControlling {
     var isRunning: Bool { self.running.withLock { $0 } }
     var detectedBinaryPath: String? { nil }
     func validateConfigAsync(configPath: String) async throws {}
-    func startAsync(configPath: String, controller: String) async throws -> CoreLifecycleStatus { self.status }
+    func startAsync(configPath: String, controller: String) async throws -> CoreLifecycleStatus {
+        self.running.withLock { $0 = true }
+        return self.status
+    }
+
     func restartAsync(configPath: String, controller: String) async throws -> CoreLifecycleStatus { self.status }
     func stop() { self.running.withLock { $0 = !self.canStop } }
     func stopAsync() async { self.stopImmediately() }
@@ -47,6 +51,9 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
             "mode": "global", "tun": ["enable": true, "stack": "system"],
             "mixed-port": 7777, "ipv6": true, "log-level": "debug",
         ]
+        if self.request.url?.host == "127.0.0.1" {
+            result["tun"] = ["enable": false]
+        }
         for patch in Self.patches.withLock({ $0 }) {
             guard let values = try? JSONSerialization.jsonObject(with: patch) as? [String: Any] else { continue }
             result.merge(values) { _, value in value }
@@ -63,8 +70,9 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
         guard let url = self.request.url else { return }
         let operation = "\(self.request.httpMethod ?? "") \(url.path)"
         Self.requests.withLock { $0.append(operation) }
-        let authorized = url.host == "router.test" && url.scheme == "https"
-            && self.request.value(forHTTPHeaderField: "Authorization") == "Bearer test-secret"
+        let token = self.request.value(forHTTPHeaderField: "Authorization")
+        let authorized = (url.host == "router.test" && url.scheme == "https" && token == "Bearer test-secret")
+            || (url.host == "127.0.0.1" && url.port == 9909 && token == "Bearer local-test")
         if authorized, operation == "PATCH /configs" {
             let data = self.readBody()
             Self.patches.withLock { $0.append(data) }
@@ -95,7 +103,7 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
         case "GET /providers/proxies": #"{"providers":{"Nodes":{"name":"Nodes","vehicleType":"HTTP"}}}"#
         case "GET /providers/rules": #"{"providers":{"Sites":{"name":"Sites"}}}"#
         case "GET /rules": #"{"rules":[{"type":"DOMAIN","payload":"example.test","proxy":"Auto"}]}"#
-        case "GET /proxies": #"{"proxies":{"Auto":{"name":"Auto","now":"A","all":["A","B"]}}}"#
+        case "GET /proxies": #"{"proxies":{"Auto":{"name":"Auto","type":"Selector","now":"A","all":["A","B"]}}}"#
         default: "{}"
         }
         guard let response = HTTPURLResponse(
@@ -149,7 +157,9 @@ struct DashboardTests {
     private func makeModel(
         directory: WorkingDirectoryManager,
         store: RemoteMachineStore,
-        process: (any MihomoControlling)? = nil) -> AppViewModel
+        process: (any MihomoControlling)? = nil,
+        defaults: UserDefaults = .standard,
+        apiSession: URLSession? = nil) -> AppViewModel
     {
         let dependencies = AppDependencies(
             processManager: process ?? MihomoProcessManager(workingDirectoryManager: directory),
@@ -166,7 +176,7 @@ struct DashboardTests {
             proxyGroupIconCache: .unavailable,
             clashbarLogStore: AppLogStore(logFileURL: directory.logsDirectoryURL.appendingPathComponent("app.log")),
             mihomoLogStore: AppLogStore(logFileURL: directory.logsDirectoryURL.appendingPathComponent("core.log")))
-        return AppViewModel(dependencies: dependencies)
+        return AppViewModel(dependencies: dependencies, defaults: defaults, apiSession: apiSession)
     }
 
     @Test func `settings switch to remote mode immediately and remember the choice`() async throws {
@@ -178,17 +188,24 @@ struct DashboardTests {
         let store = RemoteMachineStore(session: .shared, defaults: defaults)
         store.startupMode = .local
         let core = ManagedTestCore()
-        let model = self.makeModel(directory: directory, store: store, process: core)
+        let model = self.makeModel(directory: directory, store: store, process: core, defaults: defaults)
         defer { model.cancelOwnedTasks() }
         model.activeMenuTab = .system
         model.controllerSecret = "local"
         model.isTunEnabled = true
         model.isTunSyncing = true
-        await model.setAppMode(.dashboard)
+        await model.setAppMode(.dashboard) { true }
         #expect(store.startupMode == .local)
         #expect(core.isRunning)
         model.isTunSyncing = false
-        await model.setAppMode(.dashboard)
+        await model.setAppMode(.dashboard) { false }
+        #expect(store.startupMode == .local)
+        #expect(core.isRunning)
+        #expect(model.isTunEnabled)
+        #expect(defaults.data(forKey: model.suspendedLocalSessionKey) == nil)
+        await model.setAppMode(.dashboard) { true }
+        let state = model.decodeFromDefaults(LocalSessionState.self, key: model.suspendedLocalSessionKey)
+        #expect(state?.settings?.tunEnabled == true)
         #expect(!core.isRunning)
         #expect(model.isRemoteOnly)
         #expect(model.needsRemoteMachine)
@@ -208,13 +225,95 @@ struct DashboardTests {
             .appendingPathComponent(key))
         let store = RemoteMachineStore(session: .shared, defaults: defaults)
         store.startupMode = .local
-        let model = self.makeModel(directory: directory, store: store, process: ManagedTestCore(canStop: false))
+        let model = self.makeModel(
+            directory: directory, store: store, process: ManagedTestCore(canStop: false), defaults: defaults)
         defer { model.cancelOwnedTasks() }
-        await model.setAppMode(.dashboard)
+        await model.setAppMode(.dashboard) { true }
         #expect(store.startupMode == .local)
         #expect(!model.isRemoteOnly)
         #expect(model.settingsErrorMessage == model.tr("app.remote.local_stop_failed"))
         #expect(model.canSwitchMachine)
+    }
+
+    @Test(arguments: [true, false], [true, false])
+    func `local session survives switching modes`(running: Bool, relaunch: Bool) async throws {
+        let key = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(key)
+        let directory = WorkingDirectoryManager(homeDirectory: home)
+        try directory.bootstrapDirectories()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let file = directory.configDirectoryURL.appendingPathComponent("Resume.yaml")
+        try Data("external-controller: 127.0.0.1:9909\nsecret: local-test\n".utf8).write(to: file)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DashboardStub.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        DashboardStub.patches.withLock { $0.removeAll() }
+        DashboardStub.requests.withLock { $0.removeAll() }
+        defer { DashboardStub.patches.withLock { $0.removeAll() } }
+
+        let store = RemoteMachineStore(session: session, defaults: defaults)
+        store.startupMode = .local
+        let core = ManagedTestCore()
+        if !running { core.stopImmediately() }
+        let local = self.makeModel(
+            directory: directory, store: store, process: core, defaults: defaults, apiSession: session)
+        defer { local.cancelOwnedTasks() }
+        local.configService.setConfigDirectory(directory.configDirectoryURL)
+        local.configService.selectConfig(file)
+        local.currentMode = .direct
+        local.settingsMixedPort = "8111"
+        let group = #"{"name":"Auto","type":"Selector","now":"B","all":["A","B"]}"#
+        local.proxyGroups = try [JSONDecoder().decode(ProxyGroup.self, from: Data(group.utf8))]
+        let machine = RemoteMachine(
+            name: "Router",
+            host: "router.test",
+            port: 443,
+            secret: "test-secret",
+            useHTTPS: true)
+        store.addMachine(machine)
+        if relaunch {
+            await local.switchToMachineTarget(.remote(machine))
+            await local.startupRefreshTask?.value
+            #expect(local.currentMode == .global)
+            #expect(local.isTunEnabled)
+        }
+        await local.setAppMode(.dashboard) { true }
+        #expect(!core.isRunning)
+        let resumed: AppViewModel
+        if relaunch {
+            local.cancelOwnedTasks()
+            let restoredStore = RemoteMachineStore(session: session, defaults: defaults)
+            resumed = self.makeModel(
+                directory: directory, store: restoredStore, process: core, defaults: defaults, apiSession: session)
+            resumed.start()
+        } else {
+            resumed = local
+        }
+        defer { resumed.cancelOwnedTasks() }
+        await resumed.startupRefreshTask?.value
+        #expect(resumed.isTunEnabled)
+        #expect(resumed.isRemoteOnly)
+        #expect(!core.isRunning)
+        await resumed.setAppMode(.local)
+        await resumed.startupLatencyTask?.value
+        await resumed.providerRefreshTask?.value
+        #expect(!resumed.showsDashboard)
+        #expect(core.isRunning == running)
+        #expect(resumed.autoStartTask == nil)
+        #expect(resumed.configService.selectedConfig?.lastPathComponent == "Resume.yaml")
+        #expect(resumed.currentMode == .direct)
+        if running {
+            let client = try resumed.clientOrThrow()
+            let runtime: ConfigSnapshot = try await client.request(.getConfigs)
+            #expect(runtime.mixedPort == 8111)
+        }
+        #expect(resumed.settingsMixedPort == "8111")
+        #expect(!resumed.isTunEnabled)
+        #expect(DashboardStub.requests.withLock { $0.contains("PUT /proxies/Auto") } == running)
+        #expect(defaults.data(forKey: resumed.suspendedLocalSessionKey) == nil)
     }
 
     private func checkRemoteEdits(_ model: AppViewModel) async throws {

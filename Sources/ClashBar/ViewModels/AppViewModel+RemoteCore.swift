@@ -7,6 +7,8 @@ enum RemoteCoreAction: CaseIterable {
     var titleKey: String { self == .restart ? "ui.remote.restart" : "ui.remote.reload" }
     var symbol: String { self == .restart ? "arrow.clockwise" : "doc.badge.arrow.up" }
 
+    var processingState: CoreActionState { self == .restart ? .restarting : .reloading }
+
     var endpoint: Endpoint {
         switch self {
         case .reload:
@@ -26,7 +28,7 @@ extension AppViewModel {
 
     var canPerformRemoteCoreAction: Bool {
         self.isRemoteTarget && self.isRuntimeRunning && self.canSwitchMachine
-            && !self.modeSwitchInFlight && self.remotePortEdits.isEmpty
+            && self.remotePortEdits.isEmpty
     }
 
     func requestRemoteCoreAction(_ action: RemoteCoreAction) {
@@ -73,7 +75,7 @@ extension AppViewModel {
     func performRemoteCoreAction(_ action: RemoteCoreAction) async throws {
         guard self.canPerformRemoteCoreAction else { throw CancellationError() }
         let client = try self.clientOrThrow()
-        self.coreActionState = action == .restart ? .restarting : .reloading
+        self.coreActionState = action.processingState
         self.startupRefreshTask?.cancel()
         self.activatedTabRefreshGeneration += 1
         self.cancelPolling()

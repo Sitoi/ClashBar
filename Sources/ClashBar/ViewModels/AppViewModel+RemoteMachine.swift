@@ -1,16 +1,29 @@
 import Foundation
 
+struct LocalSessionState: Codable {
+    let wasRunning: Bool
+    let configName: String?
+    let settings: EditableSettingsSnapshot?
+    let systemProxyEnabled: Bool
+    let tunStack: String?
+    let selections: [String: String]
+}
+
 @MainActor
 extension AppViewModel {
     var canSwitchMachine: Bool {
-        !self.isCoreActionProcessing && !self.isCoreSettingSyncing && !self.isProxySyncing
+        !self.isCoreActionProcessing && !self.isCoreSettingSyncing && !self.isProxySyncing && !self.modeSwitchInFlight
             && !self.isTunSyncing && !self.isCoreUpgradeInFlight && !self.isGeoUpdateInFlight
     }
 
-    func setAppMode(_ mode: StartupMode) async {
+    func setAppMode(_ mode: StartupMode, confirmStop: (() -> Bool)? = nil) async {
         guard self.canSwitchMachine, self.remoteMachineStore.startupMode != mode else { return }
         if mode == .dashboard {
+            guard confirmStop?() ?? self.confirmSwitchToRemoteMode(), self.canSwitchMachine else { return }
+            let state = self.captureLocalSession()
             guard await self.stopLocalRuntimeForRemoteMode() else { return }
+            self.encodeToDefaults(state, key: self.suspendedLocalSessionKey)
+            self.localSessionBeforePreview = nil
         }
         self.flushPendingMihomoLogsIfNeeded()
         self.remoteMachineStore.startupMode = mode
@@ -18,17 +31,77 @@ extension AppViewModel {
         if self.isRemoteOnly {
             self.suspendLocalMonitoring()
             self.activateRemoteDashboard(self.remoteMachineStore.dashboardMachine)
-        } else if self.hasStartedLocalSession {
-            self.startConfigDirectoryMonitoringIfNeeded()
-            self.restartRemoteConfigBackgroundTasksIfNeeded()
-            self.updateNetworkReachabilityMonitoringState()
-            await self.switchToMachineTarget(.local)
         } else {
-            self.resetMachineSession()
-            self.prepareLocalTarget()
-            self.startLocalSession()
-            self.presentInitialNoCoreSetupGuideIfNeeded()
+            await self.resumeLocalSession()
         }
+    }
+
+    private func captureLocalSession() -> LocalSessionState {
+        // The local core may still be running while the user inspects another machine.
+        let preview = self.isRemoteTarget ? self.localSessionBeforePreview : nil
+        let settings = self.isRemoteTarget
+            ? preview?.settings ?? self.loadPersistedEditableSettingsSnapshot()
+            : self.currentEditableSettingsSnapshot()
+        var selections = preview?.selections ?? [:]
+        if !self.isRemoteTarget {
+            for group in self.proxyGroups where group.type?.lowercased() == "selector" {
+                selections[group.name] = group.now
+            }
+        }
+        return LocalSessionState(
+            wasRunning: self.processManager.isRunning,
+            configName: self.configService.selectedConfig?.lastPathComponent,
+            settings: settings,
+            systemProxyEnabled: self.isSystemProxyEnabled,
+            tunStack: self.isRemoteTarget ? preview?.tunStack : self.tunStack,
+            selections: selections)
+    }
+
+    private func resumeLocalSession() async {
+        self.resetMachineSession()
+        self.prepareLocalTarget()
+        self.restoringLocalSession = self.decodeFromDefaults(LocalSessionState.self, key: self.suspendedLocalSessionKey)
+        defer {
+            self.restoringLocalSession = nil
+            self.defaults.removeObject(forKey: self.suspendedLocalSessionKey)
+        }
+        self.startLocalSession()
+        guard let state = self.restoringLocalSession else {
+            self.presentInitialNoCoreSetupGuideIfNeeded()
+            return
+        }
+        defer { self.refreshSSIDStrategyState(requestAuthorizationIfNeeded: self.ssidStrategyEnabled) }
+        guard state.wasRunning else { return }
+        if let name = state.configName, self.configService.selectedConfig?.lastPathComponent != name {
+            self.presentCoreFailureAlert(
+                title: self.tr("app.core.alert.start_failed.title"),
+                message: self.tr("ui.remote.missing_config", name),
+                dedupeKey: "resume-missing-config")
+            return
+        }
+
+        self.pendingCoreFeatureRecoveryState = CoreFeatureRecoveryState(
+            systemProxyEnabled: state.systemProxyEnabled,
+            tunEnabled: state.settings?.tunEnabled ?? false)
+        await self.startCore(trigger: .auto)
+    }
+
+    func restoreLocalSelectionsIfNeeded() async {
+        guard let state = self.restoringLocalSession, !state.selections.isEmpty,
+              !self.showsDashboard, let client = self.apiClient else { return }
+        if self.proxyGroups.isEmpty { await self.refreshProxyGroupsAfterRestart() }
+        var changed = false
+        for group in self.proxyGroups where group.type?.lowercased() == "selector" {
+            guard let node = state.selections[group.name], group.all.contains(node), group.now != node else { continue }
+            guard client === self.apiClient, !Task.isCancelled else { return }
+            do {
+                try await client.requestNoResponse(.switchProxy(name: group.name, target: node))
+                changed = true
+            } catch {
+                self.appendLog(level: "error", message: error.localizedDescription)
+            }
+        }
+        if changed { await self.refreshProxyGroups() }
     }
 
     /// The current API client may already point to a remote machine. Stop only our child process.
@@ -71,6 +144,8 @@ extension AppViewModel {
     }
 
     private func resetMachineSession() {
+        self.startupLatencyTask?.cancel()
+        self.startupLatencyTask = nil
         self.startupRefreshTask?.cancel()
         self.startupRefreshTask = nil
         self.cancelDeferredEditableSettingsOverlaySync()
@@ -107,6 +182,7 @@ extension AppViewModel {
 
     func activateRemoteDashboard(_ machine: RemoteMachine?) {
         guard machine != nil || self.isRemoteOnly else { return }
+        if !self.showsDashboard { self.localSessionBeforePreview = self.captureLocalSession() }
         self.resetMachineSession()
         self.currentMode = .rule
         self.activeMenuTab = .proxy
@@ -148,6 +224,7 @@ extension AppViewModel {
         guard !self.isRemoteOnly else { return }
         self.resetMachineSession()
         self.prepareLocalTarget()
+        self.localSessionBeforePreview = nil
         self.appendLog(level: "info", message: self.tr("log.remote.switched_to_local"))
         let configPath = await self.resolveSelectedConfigPath()
         guard !self.showsDashboard else { return }

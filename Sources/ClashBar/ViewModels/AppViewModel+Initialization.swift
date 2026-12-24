@@ -69,7 +69,14 @@ extension AppViewModel {
 
     private func performDeferredInitialization() {
         restoreSavedConfigDirectory()
-        restoreLastSuccessfulConfigIfAvailable()
+        if let name = self.restoringLocalSession?.configName {
+            if let file = self.configService.availableConfigs.first(where: { $0.lastPathComponent == name }) {
+                self.configService.selectConfig(file)
+                self.syncSelectedConfigSelection(file)
+            }
+        } else {
+            self.restoreLastSuccessfulConfigIfAvailable()
+        }
         self.remoteConfigSubscriptions = loadPersistedRemoteConfigSubscriptions()
         pruneRemoteConfigSubscriptionsIfNeeded()
         restartRemoteConfigBackgroundTasksIfNeeded()
@@ -80,14 +87,19 @@ extension AppViewModel {
         } else {
             self.refreshControllerUIURL()
         }
-        if let persisted = loadPersistedEditableSettingsSnapshot() {
+        if let persisted = self.restoringLocalSession?.settings ?? self.loadPersistedEditableSettingsSnapshot() {
             applyEditableSettingsSnapshotToUI(persisted)
             self.preserveLocalSettingsOnNextSync = true
-            self.pendingAppLaunchOverlaySettings = persisted
+            if self.restoringLocalSession == nil { self.pendingAppLaunchOverlaySettings = persisted }
         }
         let persistedSystemProxyExceptions = loadPersistedSystemProxyExceptions() ?? Self.defaultSystemProxyExceptions
         self.replaceSystemProxyExceptionsDraft(with: persistedSystemProxyExceptions)
         self.lastSavedSystemProxyExceptions = self.normalizedSystemProxyExceptionValues(persistedSystemProxyExceptions)
+
+        self.startConfigDirectoryMonitoringIfNeeded()
+        self.updateNetworkReachabilityMonitoringState()
+        self.refreshMenuBarDisplaySnapshotIfNeeded()
+        guard self.restoringLocalSession == nil else { return }
 
         self.startupRefreshTask = Task { [weak self] in
             guard let self else { return }
@@ -106,7 +118,6 @@ extension AppViewModel {
             }
         }
 
-        self.startConfigDirectoryMonitoringIfNeeded()
         if self.autoStartCore, !self.shouldDeferAutoStartForMissingManagedCore() {
             self.autoStartTask = Task { [weak self] in
                 await self?.attemptAutoStartIfNeeded()
@@ -114,8 +125,6 @@ extension AppViewModel {
         }
 
         self.refreshSSIDStrategyState(requestAuthorizationIfNeeded: self.ssidStrategyEnabled)
-        self.updateNetworkReachabilityMonitoringState()
-        self.refreshMenuBarDisplaySnapshotIfNeeded()
     }
 }
 

@@ -62,7 +62,10 @@
 "ui.startup.local" = "Local";
 "ui.startup.dashboard" = "Remote";
 "ui.settings.app_mode" = "App mode";
-"ui.remote.core_menu" = "Remote core actions";
+"ui.remote.confirm_switch" = "Switch to remote mode?";
+"ui.remote.switch_warning" = "ClashBar will stop its local Mihomo process and turn off the system proxy it enabled. Local proxy connections will be interrupted. Switching back to local mode restores your previous running state.";
+"ui.remote.switch" = "Switch to Remote Mode";
+"ui.remote.missing_config" = "The previous configuration “%@” is missing. Local Mihomo was not started. Select another configuration.";
 "ui.remote.reload" = "Reload Remote Config";
 "ui.remote.restart" = "Restart Remote Core";
 "ui.remote.confirm_restart" = "Restart Mihomo on “%@”?";
@@ -75,7 +78,6 @@
 "ui.dashboard.setup" = "Add your remote Mihomo API address and secret to switch proxies, track traffic and manage connections.";
 "ui.dashboard.auth_failed" = "Authentication failed. Check the API secret in Manage Machines.";
 "ui.dashboard.unavailable" = "Cannot reach the remote API. Check the address and network. Retrying automatically.";
-"ui.dashboard.reconnect" = "Reconnect to remote machine";
 "ui.machine.local" = "Local";
 "ui.machine.manage" = "Manage Remote Machines";
 "ui.machine.add" = "Add Machine";

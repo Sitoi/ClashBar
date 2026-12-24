@@ -245,6 +245,7 @@ extension AppViewModel {
     }
 
     func preferredTunStack() async -> String? {
+        if let stack = self.restoringLocalSession?.tunStack { return stack }
         if !self.isRemoteTarget, let saved = defaults.string(forKey: tunStackKey)?.trimmedNonEmpty {
             return saved
         }

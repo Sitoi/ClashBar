@@ -9,6 +9,8 @@ final class AppViewModel: ObservableObject {
     }
 
     var hasStartedLocalSession = false
+    var localSessionBeforePreview: LocalSessionState?
+    var restoringLocalSession: LocalSessionState?
     @Published var isRemoteOnly = false
     @Published var remoteConfig: ConfigSnapshot?
     @Published var remotePortEdits: [ProxyPortKey: String] = [:]
@@ -399,6 +401,7 @@ final class AppViewModel: ObservableObject {
     var trafficDecodeTask: Task<Void, Never>?
     var mihomoLogFlushTask: Task<Void, Never>?
     var startupRefreshTask: Task<Void, Never>?
+    var startupLatencyTask: Task<Void, Never>?
     var autoStartTask: Task<Void, Never>?
     var configDirectoryDebounceTask: Task<Void, Never>?
     var providerRefreshGeneration: Int = 0
@@ -407,7 +410,7 @@ final class AppViewModel: ObservableObject {
     var lastSavedSystemProxyExceptions: [String] = []
     var pendingTrafficPayload: Data?
     var pendingMihomoLogs: [AppErrorLogEntry] = []
-    var modeSwitchInFlight = false
+    @Published var modeSwitchInFlight = false
 
     var proxyProvidersAPIUnavailableLogged = false
     var lastAPIRefreshErrorFingerprint: String?
@@ -417,7 +420,9 @@ final class AppViewModel: ObservableObject {
     var pendingConfigChangeRestart = false
     var isLatestAppReleaseCheckInFlight = false
 
-    let defaults = UserDefaults.standard
+    let defaults: UserDefaults
+    let apiSession: URLSession?
+    let suspendedLocalSessionKey = "clashbar.local.suspended_session"
     @AppStorage("clashbar.auto.start.core") var autoStartCore: Bool = false
     @AppStorage("clashbar.ssid.strategy.enabled") var ssidStrategyEnabledStorage: Bool = false
     @AppStorage("clashbar.statusbar.display.mode") private var statusBarDisplayModeRaw: String = StatusBarDisplayMode
@@ -482,7 +487,9 @@ final class AppViewModel: ObservableObject {
     let bundlesMihomoCore: Bool
     var didPresentInitialNoCoreSetupGuide = false
 
-    init(dependencies: AppDependencies) {
+    init(dependencies: AppDependencies, defaults: UserDefaults = .standard, apiSession: URLSession? = nil) {
+        self.defaults = defaults
+        self.apiSession = apiSession
         self.processManager = dependencies.processManager
         self.configService = dependencies.configService
         self.systemProxyService = dependencies.systemProxyService

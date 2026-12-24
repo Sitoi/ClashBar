@@ -222,6 +222,8 @@ extension AppViewModel {
         self.trafficDecodeTask = nil
         self.mihomoLogFlushTask?.cancel()
         self.mihomoLogFlushTask = nil
+        self.startupLatencyTask?.cancel()
+        self.startupLatencyTask = nil
         self.startupRefreshTask?.cancel()
         self.startupRefreshTask = nil
         self.proxyPortsAutoSaveTask?.cancel()
@@ -347,6 +349,7 @@ extension AppViewModel {
             await self.refreshProxyGroupsAfterRestart()
         }
 
+        await self.restoreLocalSelectionsIfNeeded()
         scheduleSystemProxyStartupPostflight(
             refreshStatusBeforeOverlay: options.refreshSystemProxyBeforeOverlay,
             refreshStatusAfterBootstrap: options.refreshSystemProxyAfterBootstrap)
@@ -357,7 +360,9 @@ extension AppViewModel {
         enforceNetworkManagedCorePolicyIfNeeded()
 
         if options.autoTestGroupLatencies {
-            Task { [weak self] in
+            self.startupLatencyTask?.cancel()
+            self.startupLatencyTask = Task { [weak self] in
+                guard !Task.isCancelled else { return }
                 await self?.refreshAllGroupLatencies()
             }
         }
