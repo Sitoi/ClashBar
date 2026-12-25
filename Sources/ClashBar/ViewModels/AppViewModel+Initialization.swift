@@ -13,22 +13,23 @@ extension AppViewModel {
             }
             managedProcess.onTermination = { [weak self] code in
                 Task { @MainActor in
-                    guard self?.showsDashboard != true else { return }
-                    let message = self?.tr("log.process.terminated", code) ?? ""
-                    self?.statusText = "Failed"
-                    self?.apiStatus = .failed
-                    self?.resetTrafficPresentation()
-                    self?.appendLog(level: "error", message: message)
-                    self?.cancelPolling()
-                    if self?.coreActionState == .idle, let self, !message.isEmpty {
-                        self.presentCoreFailureAlert(
-                            title: self.tr("app.core.alert.process_terminated.title"),
-                            message: message,
-                            dedupeKey: "core-process-terminated",
-                            style: .critical)
-                    }
+                    self?.handleUnexpectedCoreExit(code)
                 }
             }
+        }
+    }
+
+    func handleUnexpectedCoreExit(_ code: Int32) {
+        guard !self.showsDashboard, !self.processManager.isRunning else { return }
+        let message = self.tr("log.process.terminated", code)
+        self.markLaunchFailure(message)
+        self.appendLog(level: "error", message: message)
+        if self.coreActionState == .idle {
+            self.presentCoreFailureAlert(
+                title: self.tr("app.core.alert.process_terminated.title"),
+                message: message,
+                dedupeKey: "core-process-terminated",
+                style: .critical)
         }
     }
 
@@ -69,13 +70,11 @@ extension AppViewModel {
 
     private func performDeferredInitialization() {
         restoreSavedConfigDirectory()
-        if let name = self.restoringLocalSession?.configName {
-            if let file = self.configService.availableConfigs.first(where: { $0.lastPathComponent == name }) {
-                self.configService.selectConfig(file)
-                self.syncSelectedConfigSelection(file)
-            }
-        } else {
-            self.restoreLastSuccessfulConfigIfAvailable()
+        if let name = self.restoringLocalSession?.configName,
+           let file = self.configService.availableConfigs.first(where: { $0.lastPathComponent == name })
+        {
+            self.configService.selectConfig(file)
+            self.syncSelectedConfigSelection(file)
         }
         self.remoteConfigSubscriptions = loadPersistedRemoteConfigSubscriptions()
         pruneRemoteConfigSubscriptionsIfNeeded()
@@ -83,7 +82,7 @@ extension AppViewModel {
         self.ssidStrategyRules = loadPersistedSSIDStrategyRules()
         self.pruneSSIDStrategyRulesIfNeeded()
         if let configPath = self.configService.selectedConfig?.path {
-            _ = self.applyExternalControllerFromSelectedConfigFile(configPath: configPath)
+            self.applyExternalControllerFromSelectedConfigFile(configPath: configPath)
         } else {
             self.refreshControllerUIURL()
         }
@@ -103,9 +102,11 @@ extension AppViewModel {
 
         self.startupRefreshTask = Task { [weak self] in
             guard let self else { return }
-            await self.refreshFromAPI(includeSlowCalls: true)
-            guard !Task.isCancelled, !self.showsDashboard else { return }
-            await self.applyPendingAppLaunchSettingsOverlayIfNeeded()
+            if self.canUseController {
+                await self.refreshFromAPI(includeSlowCalls: true)
+                guard !Task.isCancelled, !self.showsDashboard else { return }
+                await self.applyPendingAppLaunchSettingsOverlayIfNeeded()
+            }
             guard !Task.isCancelled, !self.showsDashboard else { return }
             self.seedCoreFeatureRecoveryFromPersistedQuitState()
             if self.hasSystemProxyOpenIntent {
@@ -152,6 +153,13 @@ extension AppViewModel {
     }
 
     func coreErrorMessage(_ error: Error) -> String {
+        if let error = error as? LocalControllerError {
+            switch error {
+            case .invalidAddress: return self.tr("app.core.error.controller_invalid")
+            case .unavailablePort: return self.tr("app.core.error.controller_unavailable")
+            case .stopFailed: return self.tr("app.remote.local_stop_failed")
+            }
+        }
         if let binaryResolutionError = error as? MihomoBinaryResolutionError {
             switch binaryResolutionError {
             case let .binaryNotFound(expectedDirectory):

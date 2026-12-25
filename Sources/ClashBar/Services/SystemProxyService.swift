@@ -1,4 +1,5 @@
 import Foundation
+import os
 import ProxyHelperShared
 import Security
 
@@ -484,27 +485,33 @@ struct SystemProxyService {
         }
     }
 
-    func clearBlocking(timeout: TimeInterval = 2.0) {
+    func clearBlocking(host: String, ports: SystemProxyPorts, timeout: TimeInterval) -> Bool {
+        guard ports.hasEnabledPort else { return false }
         let semaphore = DispatchSemaphore(value: 0)
+        let cleared = OSAllocatedUnfairLock(initialState: false)
+        let deadline = DispatchTime.now() + timeout
+        let connection = self.makeConnection()
+        defer { connection.invalidate() }
+        guard let helper = connection.remoteObjectProxyWithErrorHandler({ _ in
+            semaphore.signal()
+        }) as? ProxyHelperProtocol else { return false }
 
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let connection = self.makeConnection()
-
-            guard let helper = connection.remoteObjectProxyWithErrorHandler({ _ in
-                semaphore.signal()
-            }) as? ProxyHelperProtocol else {
-                connection.invalidate()
+        helper.isSystemProxyConfigured(
+            host: host,
+            httpPort: ports.httpPort ?? 0,
+            httpsPort: ports.httpsPort ?? 0,
+            socksPort: ports.socksPort ?? 0)
+        { success, matches, _ in
+            guard success, matches, DispatchTime.now() < deadline else {
                 semaphore.signal()
                 return
             }
-
-            helper.clearSystemProxy { _, _ in
-                connection.invalidate()
+            helper.clearSystemProxy { success, _ in
+                cleared.withLock { $0 = success }
                 semaphore.signal()
             }
         }
-
-        _ = semaphore.wait(timeout: .now() + timeout)
+        return semaphore.wait(timeout: deadline) == .success && cleared.withLock { $0 }
     }
 
     private func makeConnection() -> NSXPCConnection {

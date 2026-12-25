@@ -168,13 +168,15 @@ struct ProxyTabView: TranslatingView {
                 .joined(separator: "\n")
         case .refreshing: self.tr("ui.quick.remote.refreshing")
         case .failed: self.tr("ui.quick.remote.refresh_failed")
+        case .reloadFailed: self.tr("ui.quick.remote.reload_failed")
         }
+        let failed = phase == .failed || phase == .reloadFailed
 
         return self.compactAsyncIconButton(
             symbol: "arrow.clockwise",
             label: label,
-            tint: phase == .failed ? self.nativeCritical : self.nativeAccent,
-            baseTint: phase == .failed ? self.nativeCritical : self.nativeSecondaryLabel,
+            tint: failed ? self.nativeCritical : self.nativeAccent,
+            baseTint: failed ? self.nativeCritical : self.nativeSecondaryLabel,
             isLoading: phase == .refreshing,
             fontSize: T.FontSize.caption)
         {
@@ -289,7 +291,7 @@ struct ProxyTabView: TranslatingView {
             leadingSymbol: "square.and.arrow.down")
         {
             dismiss()
-            self.appViewModel.importLocalConfigFile()
+            Task { await self.appViewModel.importLocalConfigFile() }
         }
         AttachedPopoverMenuItem(
             title: self.tr("ui.quick.import_remote_config"),

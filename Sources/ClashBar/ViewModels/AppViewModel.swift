@@ -10,6 +10,7 @@ final class AppViewModel: ObservableObject {
 
     var hasStartedLocalSession = false
     var localSessionBeforePreview: LocalSessionState?
+    var localControllerBeforePreview: (address: String, secret: String?)?
     var restoringLocalSession: LocalSessionState?
     @Published var isRemoteOnly = false
     @Published var remoteConfig: ConfigSnapshot?
@@ -156,6 +157,7 @@ final class AppViewModel: ObservableObject {
         set { self.proxyStore.isRuleProvidersRefreshing = newValue }
     }
 
+    var managedSystemProxy: (host: String, ports: SystemProxyPorts)?
     @Published var isSystemProxyEnabled: Bool = false
     @Published var systemProxyEnableIntentInFlight: Bool = false
     @Published var systemProxyHelperFailureReason: SystemProxyHelperFailureReason?
@@ -240,7 +242,6 @@ final class AppViewModel: ObservableObject {
     @Published var settingsSavedMessage: String?
     var lastSyncedEditableSettings: EditableSettingsSnapshot?
     var preserveLocalSettingsOnNextSync = false
-    var pendingConfigSwitchOverlaySettings: EditableSettingsSnapshot?
     var pendingAppLaunchOverlaySettings: EditableSettingsSnapshot?
     var suppressSettingsPersistence = false
 
@@ -269,7 +270,11 @@ final class AppViewModel: ObservableObject {
 
     var isRuntimeRunning: Bool {
         if self.showsDashboard { return self.isRemoteTarget && self.statusText == "Running" }
-        return self.processManager.isRunning || self.statusText.caseInsensitiveCompare("running") == .orderedSame
+        return self.processManager.isRunning
+    }
+
+    var canUseController: Bool {
+        self.isRemoteTarget || (!self.showsDashboard && self.processManager.isRunning && self.statusText == "Running")
     }
 
     var menuBarSymbolName: String {

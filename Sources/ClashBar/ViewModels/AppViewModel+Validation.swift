@@ -59,7 +59,7 @@ extension AppViewModel {
     }
 
     private func isLoopbackHost(_ host: String) -> Bool {
-        let normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalized = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
         return normalized == "localhost" || normalized == "127.0.0.1" || normalized == "::1"
     }
 
@@ -80,20 +80,44 @@ extension AppViewModel {
         URLComponents(string: self.normalizedControllerAddress(value))
     }
 
-    @discardableResult
-    func applyExternalControllerFromSelectedConfigFile(configPath: String) -> String {
-        let launchController = self.resolvedControllerFromSelectedConfigFile(configPath: configPath)
-        self.applyExternalControllerFromConfig(launchController)
-        self.syncControllerSecretFromConfigFileIfReadable(configPath: configPath)
-        self.syncExternalUIConfigurationFromConfigFileIfReadable(configPath: configPath)
-        return launchController
+    func localController(from data: Data) throws -> String {
+        guard let raw = String(data: data, encoding: .utf8)
+        else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+        guard let address = self.parseYAMLScalarValue(forKey: "external-controller", fromConfigContent: raw)
+        else { return self.defaultControllerAddress }
+        // -ext-ctl requires a listen address, not an API URL. A malformed value
+        // must never redirect the app to whatever happens to answer on 9090.
+        guard let components = URLComponents(string: "http://\(address)"),
+              let host = components.host, !host.isEmpty,
+              let port = components.port, (1...65535).contains(port),
+              components.user == nil, components.password == nil, components.path.isEmpty,
+              components.query == nil, components.fragment == nil
+        else { throw LocalControllerError.invalidAddress }
+        let literal = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        if literal.lowercased() == "localhost" { return "127.0.0.1:\(port)" }
+        var ipv4 = in_addr()
+        var ipv6 = in6_addr()
+        guard inet_pton(AF_INET, literal, &ipv4) == 1 || inet_pton(AF_INET6, literal, &ipv6) == 1
+        else { throw LocalControllerError.invalidAddress }
+        return address
     }
 
-    private func parseExternalController(fromConfigAt configPath: String) -> String? {
-        guard let raw = try? String(contentsOfFile: configPath, encoding: .utf8) else {
-            return nil
+    func applyExternalControllerFromSelectedConfigFile(configPath: String) {
+        do {
+            let data = try Data(contentsOf: URL(fileURLWithPath: configPath))
+            try self.applyLocalController(self.localController(from: data), config: data)
+        } catch {
+            self.appendLog(level: "error", message: self.coreErrorMessage(error))
         }
-        return self.parseYAMLScalarValue(forKey: "external-controller", fromConfigContent: raw)
+    }
+
+    func applyLocalController(_ address: String, config: Data) {
+        guard let raw = String(data: config, encoding: .utf8) else { return }
+        self.applyExternalControllerFromConfig(address)
+        self.applyControllerSecretFromConfig(self.parseYAMLScalarValue(forKey: "secret", fromConfigContent: raw))
+        self.applyExternalUIConfiguration(
+            hasURL: self.parseYAMLScalarValue(forKey: "external-ui-url", fromConfigContent: raw) != nil,
+            name: self.parseYAMLScalarValue(forKey: "external-ui-name", fromConfigContent: raw))
     }
 
     private func applyControllerSecretFromConfig(_ rawValue: String?) {
@@ -104,26 +128,6 @@ extension AppViewModel {
         }
         self.refreshControllerUIURL()
         ensureAPIClient()
-    }
-
-    private func syncControllerSecretFromConfigFileIfReadable(configPath: String) {
-        guard let raw = try? String(contentsOfFile: configPath, encoding: .utf8) else {
-            return
-        }
-        let parsedSecret = self.parseYAMLScalarValue(forKey: "secret", fromConfigContent: raw)
-        self.applyControllerSecretFromConfig(parsedSecret)
-    }
-
-    private func syncExternalUIConfigurationFromConfigFileIfReadable(configPath: String) {
-        guard let raw = try? String(contentsOfFile: configPath, encoding: .utf8) else {
-            return
-        }
-
-        let parsedExternalUIURL = self.parseYAMLScalarValue(forKey: "external-ui-url", fromConfigContent: raw)
-        let parsedExternalUIName = self.parseYAMLScalarValue(forKey: "external-ui-name", fromConfigContent: raw)
-        self.applyExternalUIConfiguration(
-            hasURL: parsedExternalUIURL.trimmedNonEmpty != nil,
-            name: parsedExternalUIName)
     }
 
     func applyExternalUIConfiguration(hasURL: Bool, name: String?) {
@@ -168,25 +172,15 @@ extension AppViewModel {
     }
 
     private func extractYAMLScalarValue(key: String, fromYAMLLineContent line: String) -> String? {
-        let escapedKey = NSRegularExpression.escapedPattern(for: key)
-        let linePattern = #"^\#(escapedKey)\s*:\s*(.*)$"#
-        guard let range = line.range(
-            of: linePattern,
-            options: [.regularExpression])
-        else {
-            return nil
-        }
-
-        let prefixPattern = #"^\#(escapedKey)\s*:\s*"#
-        var value = String(line[range]).replacingOccurrences(
-            of: prefixPattern,
-            with: "",
-            options: [.regularExpression])
-
+        guard let colon = line.firstIndex(of: ":") else { return nil }
+        let name = line[..<colon].trimmingCharacters(in: .whitespaces)
+        guard name == key || name == "\"\(key)\"" || name == "'\(key)'" else { return nil }
+        var value = String(line[line.index(after: colon)...])
         value = self.stripYAMLInlineComment(value).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
 
         if (value.hasPrefix("\"") && value.hasSuffix("\"")) || (value.hasPrefix("'") && value.hasSuffix("'")) {
+            guard value.count >= 2 else { return value }
             value.removeFirst()
             value.removeLast()
             value = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -267,56 +261,13 @@ extension AppViewModel {
         return result
     }
 
-    private func resolvedControllerFromSelectedConfigFile(configPath: String) -> String {
-        if let parsed = parseExternalController(fromConfigAt: configPath) {
-            guard self.isValidExternalController(parsed) else {
-                self.appendExternalControllerWarningOnce(
-                    key: "invalid:\(parsed)",
-                    message: "Ignored invalid external-controller value: \(parsed)")
-                return self.defaultControllerAddress
-            }
-            return parsed
-        }
-        return self.defaultControllerAddress
-    }
-
     private func normalizedControllerForClientAccess(_ value: String) -> String {
-        guard var components = parsedControllerComponents(from: value),
-              let host = components.host
-        else {
-            return value
+        guard let components = self.parsedControllerComponents(from: value),
+              let host = components.host, let port = components.port else { return value }
+        switch host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")) {
+        case "0.0.0.0": return "127.0.0.1:\(port)"
+        case "::", "0:0:0:0:0:0:0:0": return "[::1]:\(port)"
+        default: return value
         }
-
-        let normalizedHost = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let replacementHost: String
-        switch normalizedHost {
-        case "0.0.0.0":
-            replacementHost = "127.0.0.1"
-        case "::", "0:0:0:0:0:0:0:0":
-            replacementHost = "::1"
-        default:
-            return value
-        }
-
-        components.host = replacementHost
-        if value.hasPrefix("http://") || value.hasPrefix("https://") {
-            return components.string ?? value
-        }
-
-        guard let hostPort = hostPortString(from: components) else {
-            return value
-        }
-        return hostPort
-    }
-
-    private func hostPortString(from components: URLComponents) -> String? {
-        guard let host = components.host, !host.isEmpty else {
-            return nil
-        }
-        let hostSegment = host.contains(":") ? "[\(host)]" : host
-        if let port = components.port {
-            return "\(hostSegment):\(port)"
-        }
-        return hostSegment
     }
 }

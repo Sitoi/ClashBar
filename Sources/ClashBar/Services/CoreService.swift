@@ -52,6 +52,12 @@ extension MihomoControlling {
     }
 }
 
+enum LocalControllerError: Error {
+    case invalidAddress
+    case unavailablePort
+    case stopFailed
+}
+
 enum MihomoBinaryResolutionError: LocalizedError {
     case binaryNotFound(expectedDirectory: String)
 
@@ -283,6 +289,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
             return .running(pid: runningPid)
         }
 
+        try self.checkControllerPort(controller)
         self.lock.withLock {
             self.intentionalStop = false
             self.status = .starting
@@ -397,6 +404,30 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         try await self.runBlockingOperation(on: self.lifecycleQueue) {
             try self.restart(configPath: configPath, controller: controller)
         }
+    }
+
+    /// A second instance can keep running even when it failed to open its REST
+    /// listener. Check locally before launch, without sending credentials to it.
+    private func checkControllerPort(_ controller: String) throws {
+        guard let parts = URLComponents(string: "http://\(controller)"),
+              let host = parts.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
+              let port = parts.port, (1...65535).contains(port) else { throw LocalControllerError.invalidAddress }
+        var hints = addrinfo()
+        hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV
+        hints.ai_socktype = SOCK_STREAM
+        var result: UnsafeMutablePointer<addrinfo>?
+        let address = host.lowercased() == "localhost" ? "127.0.0.1" : host
+        guard getaddrinfo(address, String(port), &hints, &result) == 0, let result else {
+            throw LocalControllerError.invalidAddress
+        }
+        defer { freeaddrinfo(result) }
+        let info = result.pointee
+        let fd = socket(info.ai_family, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw LocalControllerError.unavailablePort }
+        defer { close(fd) }
+        var reuse: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout.size(ofValue: reuse)))
+        guard Darwin.bind(fd, info.ai_addr, info.ai_addrlen) == 0 else { throw LocalControllerError.unavailablePort }
     }
 
     private func handleProcessTermination(_ terminatedProcess: Process, code: Int32) {

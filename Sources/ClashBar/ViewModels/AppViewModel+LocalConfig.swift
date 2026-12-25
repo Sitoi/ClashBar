@@ -9,11 +9,10 @@ extension AppViewModel {
         let targetURL = workingDirectoryManager.configDirectoryURL
             .appendingPathComponent("ClashBar.yaml", isDirectory: false)
 
-        if fileManager.fileExists(atPath: targetURL.path) {
-            return
-        }
-
-        guard let bundledConfigURL = bundledDefaultConfigURL(fileManager: fileManager) else {
+        guard !fileManager.fileExists(atPath: targetURL.path),
+              ConfigDirectoryManager.scanConfigFiles(in: self.workingDirectoryManager.configDirectoryURL).isEmpty,
+              let bundledConfigURL = bundledDefaultConfigURL(fileManager: fileManager)
+        else {
             return
         }
 
@@ -32,6 +31,7 @@ extension AppViewModel {
     }
 
     func selectConfig() async {
+        guard !self.showsDashboard, !self.isCoreActionProcessing else { return }
         let previousSelectedURL = configService.selectedConfig
         let previousSelectedPath = configService.selectedConfig?.path
         guard configService.chooseConfigDirectory() != nil else { return }
@@ -67,6 +67,7 @@ extension AppViewModel {
     }
 
     func selectConfigFile(named fileName: String) async {
+        guard !self.showsDashboard, !self.isCoreActionProcessing else { return }
         let previousSelectedURL = configService.selectedConfig
         let previousSelectedPath = configService.selectedConfig?.path
         guard let matched = configService.availableConfigs.first(where: { $0.lastPathComponent == fileName }) else {
@@ -83,7 +84,8 @@ extension AppViewModel {
             let validationFailure = await self.configValidationFailureDetails(configPath: matched.path)
             let currentCanonicalPath = self.configService.selectedConfig?.standardizedFileURL
                 .resolvingSymlinksInPath().path
-            guard currentCanonicalPath == previousCanonicalPath else { return }
+            guard currentCanonicalPath == previousCanonicalPath, !self.isCoreActionProcessing,
+                  !self.showsDashboard, !Task.isCancelled else { return }
             if let validationFailure {
                 self.handleConfigValidationFailure(configPath: matched.path, details: validationFailure)
                 if let previousSelectedURL {
@@ -102,7 +104,7 @@ extension AppViewModel {
         await restartCoreIfNeededForConfigSwitch(previousPath: previousSelectedPath, nextPath: nextSelectedPath)
     }
 
-    func importLocalConfigFile() {
+    func importLocalConfigFile() async {
         guard let configDirectory = ensureConfigDirectoryAvailable() else { return }
 
         self.prepareModalWindowPresentation()
@@ -139,19 +141,15 @@ extension AppViewModel {
 
         do {
             let data = try Data(contentsOf: sourceURL)
-            let didWrite = try writeConfigData(data, to: targetURL)
+            try await self.installConfigData(data, at: targetURL, expected: ConfigFileSignature(url: targetURL))
 
             self.removeRemoteConfigSubscription(for: fileName)
+            if !isOverwrite { self.reloadConfigFileList() }
             appendLog(level: "info", message: tr("log.config.import_local.success", fileName))
-
-            if didWrite, isOverwrite, self.shouldAutoReloadCurrentConfig(updatedFileNames: [fileName]) {
-                self.recordConfigWrite(to: targetURL)
-                Task { [weak self] in await self?.reloadConfig() }
-            }
         } catch {
             appendLog(
                 level: "error",
-                message: tr("log.config.import_local.failed", fileName, error.localizedDescription))
+                message: tr("log.config.import_local.failed", fileName, self.coreErrorMessage(error)))
         }
     }
 }

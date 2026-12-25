@@ -128,21 +128,29 @@ extension AppViewModel {
     }
 
     func switchProxy(group: String, target: String) async {
-        await runNoResponseAction(tr("log.action_name.switch_proxy", group, target)) {
+        let switched = await runNoResponseAction(tr("log.action_name.switch_proxy", group, target)) {
             try await self.clientOrThrow().requestNoResponse(.switchProxy(name: group, target: target))
-            await self.refreshProxyGroups()
         }
+        if switched { await self.refreshProxyGroups() }
     }
 
     func refreshGroupLatency(_ group: ProxyGroup) async {
-        guard !Task.isCancelled else { return }
-        groupLatencyLoading.insert(group.name)
-        defer { groupLatencyLoading.remove(group.name) }
+        guard let client = try? self.clientOrThrow(),
+              await self.measureGroupLatency(group, client: client),
+              client === self.apiClient else { return }
+        await self.refreshProxyGroups()
+    }
 
+    private func measureGroupLatency(_ group: ProxyGroup, client: MihomoAPIService) async -> Bool {
+        guard client === self.apiClient, !groupLatencyLoading.contains(group.name) else { return false }
+        var measured = false
         let testURL = group.testUrl?.trimmedNonEmpty ?? defaultHealthcheckURL
         let timeout = group.timeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultHealthcheckTimeoutMilliseconds
         await runRefresh {
-            let client = try self.clientOrThrow()
+            self.groupLatencyLoading.insert(group.name)
+            defer {
+                if client === self.apiClient { self.groupLatencyLoading.remove(group.name) }
+            }
             let start = Date()
             var delays: [String: Int] = [:]
             do {
@@ -154,8 +162,9 @@ extension AppViewModel {
             }
             guard client === self.apiClient, !Task.isCancelled else { return }
             self.applyMeasuredNodeDelays(group.measuredDelays(delays), startedAt: start)
-            await self.refreshProxyGroups()
+            measured = true
         }
+        return measured
     }
 
     func refreshAllGroupLatencies(includeHiddenGroups: Bool = false) async {
@@ -165,12 +174,19 @@ extension AppViewModel {
         let groups = includeHiddenGroups
             ? modeScopedGroups
             : modeScopedGroups.filter { $0.hidden != true }
-        await withTaskGroup(of: Void.self) { taskGroup in
+        guard !groups.isEmpty, let client = try? self.clientOrThrow() else { return }
+        let measured = await withTaskGroup(of: Bool.self) { taskGroup in
             for group in groups {
                 taskGroup.addTask { [weak self] in
-                    await self?.refreshGroupLatency(group)
+                    await self?.measureGroupLatency(group, client: client) ?? false
                 }
             }
+            var anyMeasured = false
+            for await success in taskGroup where success { anyMeasured = true }
+            return anyMeasured
+        }
+        if measured, client === self.apiClient, !Task.isCancelled {
+            await self.refreshProxyGroups()
         }
     }
 
@@ -182,21 +198,23 @@ extension AppViewModel {
         let key = ProxyLatencyTestKey(group: group, node: node)
         guard !self.proxyLatencyTesting.contains(key) else { return }
 
-        self.proxyLatencyTesting.insert(key)
-        defer { self.proxyLatencyTesting.remove(key) }
-
         let proxyGroup = self.proxyGroups.first { $0.name == group }
         let testURL = proxyGroup?.testUrl?.trimmedNonEmpty ?? defaultHealthcheckURL
         let timeout = proxyGroup?.timeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultHealthcheckTimeoutMilliseconds
 
         await runRefresh {
             let client = try self.clientOrThrow()
+            self.proxyLatencyTesting.insert(key)
+            defer {
+                if client === self.apiClient { self.proxyLatencyTesting.remove(key) }
+            }
             let start = Date()
             let value: Int
             do {
                 let response: DelayMeasurement = try await client.request(
                     .proxyDelay(name: node, url: testURL, timeout: timeout))
-                value = response.value ?? 0
+                guard let delay = response.value, delay >= 0 else { throw APIError.invalidResponse }
+                value = delay
             } catch {
                 guard ProxyDelayHistory.isTestFailure(error) else { throw error }
                 value = 0
@@ -213,6 +231,7 @@ extension AppViewModel {
         var samples = self.proxyDelaySamples
         for (name, delay) in delays {
             var series = samples[name] ?? []
+            if let newer = series.last?.startedAt, newer > startedAt { continue }
             series.append(ProxyDelaySample(delay: delay, time: now, startedAt: startedAt))
             if series.count > ProxyDelayHistory.limit {
                 series = Array(series.suffix(ProxyDelayHistory.limit))
@@ -446,8 +465,7 @@ extension AppViewModel {
     }
 
     private func runConnectionMutation(actionName: String, operation: @escaping () async throws -> Void) async {
-        await runNoResponseAction(actionName) {
-            try await operation()
+        if await runNoResponseAction(actionName, operation: operation) {
             await self.refreshConnections()
         }
     }

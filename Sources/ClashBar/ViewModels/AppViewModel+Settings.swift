@@ -215,15 +215,6 @@ extension AppViewModel {
             tproxyPort: settingsTProxyPort)
     }
 
-    func applyPendingConfigSwitchSettingsOverlayIfNeeded() async {
-        guard let overlay = pendingConfigSwitchOverlaySettings else { return }
-        pendingConfigSwitchOverlaySettings = nil
-        _ = await self.applyEditableSettingsOverlay(
-            overlay,
-            syncingKey: "config-switch-overlay",
-            successMessage: tr("app.settings.overlay_success"))
-    }
-
     func applyPendingAppLaunchSettingsOverlayIfNeeded(syncSystemProxyPort: Bool = true) async {
         guard let overlay = pendingAppLaunchOverlaySettings, apiStatus == .healthy else { return }
         pendingAppLaunchOverlaySettings = nil

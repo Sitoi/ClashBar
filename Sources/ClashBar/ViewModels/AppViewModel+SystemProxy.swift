@@ -147,6 +147,19 @@ extension AppViewModel {
     func applySystemProxy(enabled: Bool, host: String, ports: SystemProxyPorts) async throws {
         if enabled, self.showsDashboard || self.coreActionState == .stopping { throw CancellationError() }
         try await self.systemProxyService.apply(enabled: enabled, host: host, ports: ports)
+        self.managedSystemProxy = enabled ? (host, ports) : nil
+    }
+
+    /// Observing an enabled proxy does not mean this session installed it.
+    func releaseManagedSystemProxy() async throws -> Bool {
+        guard let target = self.managedSystemProxy,
+              try await self.isSystemProxyConfigured(host: target.host, ports: target.ports)
+        else {
+            self.managedSystemProxy = nil
+            return false
+        }
+        try await self.applySystemProxy(enabled: false, host: target.host, ports: .disabled)
+        return true
     }
 
     func readSystemProxyEnabledState() async throws -> Bool {

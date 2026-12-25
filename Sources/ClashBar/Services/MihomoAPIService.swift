@@ -316,8 +316,15 @@ final class MihomoAPIService: MihomoAPITransporting, @unchecked Sendable {
                 }
 
                 guard 200..<300 ~= http.statusCode else {
-                    let message = String(data: data, encoding: .utf8) ?? "unknown error"
+                    let detail = String(data: data.prefix(512), encoding: .utf8)?.trimmed ?? ""
+                    let message = detail.isEmpty || detail.hasPrefix("<")
+                        ? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
+                        : detail
                     throw APIError.statusCode(http.statusCode, message)
+                }
+                // A redirect to an HTML sign-in page can also finish with HTTP 200.
+                if data.prefix(128).first(where: { $0 > 32 }) == UInt8(ascii: "<") {
+                    throw APIError.invalidResponse
                 }
                 return data
             } catch {
@@ -389,7 +396,8 @@ final class MihomoAPIService: MihomoAPITransporting, @unchecked Sendable {
         else {
             throw APIError.invalidURL
         }
-        components.path = endpoint.path
+        // Endpoint already escapes names individually, including slashes inside a name.
+        components.percentEncodedPath = endpoint.path
         if !endpoint.queryItems.isEmpty {
             components.queryItems = endpoint.queryItems
         }
@@ -427,7 +435,7 @@ final class MihomoAPIService: MihomoAPITransporting, @unchecked Sendable {
 extension String {
     fileprivate var urlPathSegmentEscaped: String {
         var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/")
-        return addingPercentEncoding(withAllowedCharacters: allowed) ?? self
+        allowed.remove(charactersIn: "/%")
+        return addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 }

@@ -72,12 +72,16 @@ extension AppViewModel {
             style: .critical,
             message: tr("app.config.validation_failed.title"),
             informative: informativeParts.joined(separator: "\n\n"),
-            buttons: [tr("ui.action.ok"), tr("ui.action.copy_details")])
+            buttons: [tr("ui.action.ok"), tr("ui.action.copy_details"), tr("ui.quick.show_in_finder")])
         { alert in
             alert.setScrollableDetails(trimmedDetails.isEmpty ? self.tr("ui.common.unknown") : trimmedDetails)
         }
 
-        if response == .alertSecondButtonReturn {
+        if response == .alertThirdButtonReturn,
+           let failed = self.configService.availableConfigs.first(where: { $0.lastPathComponent == fileName })
+        {
+            NSWorkspace.shared.activateFileViewerSelecting([failed])
+        } else if response == .alertSecondButtonReturn {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.setString(trimmedDetails, forType: .string)

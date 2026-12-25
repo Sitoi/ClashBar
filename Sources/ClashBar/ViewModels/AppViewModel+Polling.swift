@@ -151,8 +151,8 @@ extension AppViewModel {
 
     func updateDataAcquisitionPolicy() {
         guard !self.needsRemoteMachine, !self.isPerformingRemoteCoreAction else { return }
-        guard self.isRemoteTarget || self.processManager.isRunning else {
-            self.ensurePeriodicTasksForCurrentVisibility()
+        guard self.canUseController else {
+            self.cancelPolling()
             mediumFrequencyIntervalNanoseconds = foregroundMediumFrequencyIntervalNanoseconds
             lowFrequencyIntervalNanoseconds = foregroundLowFrequencyPrimaryTabsIntervalNanoseconds
             return
@@ -280,9 +280,6 @@ extension AppViewModel {
 
         tunStack = config.tun?.stack?.trimmedNonEmpty ?? tunStack
 
-        if let externalController = config.externalController {
-            applyExternalControllerFromConfig(externalController)
-        }
         if config.externalUIURL != nil || config.externalUIName != nil {
             self.applyExternalUIConfiguration(
                 hasURL: config.externalUIURL.trimmedNonEmpty != nil,
@@ -329,9 +326,6 @@ extension AppViewModel {
         connectionsStore.connections.removeAll(keepingCapacity: false)
 
         memory = MemorySnapshot(inuse: 0)
-
-        groupLatencyLoading.removeAll(keepingCapacity: false)
-        proxyLatencyTesting.removeAll(keepingCapacity: false)
 
         providerRuleCount = 0
         rulesCount = 0
@@ -553,12 +547,14 @@ extension AppViewModel {
 
 extension AppViewModel {
     func runRefresh(isDashboardRefresh: Bool = false, _ block: () async throws -> Void) async {
-        guard !self.needsRemoteMachine, !Task.isCancelled else { return }
+        guard self.canUseController, !Task.isCancelled else { return }
         self.ensureAPIClient()
         let client = self.apiClient
         do {
             try await block()
             guard client === self.apiClient, !Task.isCancelled else { return }
+            // Only a successful dashboard poll can clear a failed dashboard poll.
+            guard isDashboardRefresh || self.dashboardError == nil else { return }
             if isDashboardRefresh {
                 if self.statusText != "Running" { self.statusText = "Running" }
                 if self.dashboardError != nil { self.dashboardError = nil }
@@ -568,13 +564,14 @@ extension AppViewModel {
             }
             self.lastAPIRefreshErrorFingerprint = nil
         } catch {
-            guard client === self.apiClient, !Task.isCancelled else { return }
+            guard client === self.apiClient, !Task.isCancelled, !error.isRequestCancellation else { return }
             if isDashboardRefresh {
                 self.statusText = "Failed"
-                if case APIError.statusCode(401, _) = error {
-                    self.dashboardError = self.tr("ui.dashboard.auth_failed")
-                } else {
-                    self.dashboardError = self.tr("ui.dashboard.unavailable")
+                self.dashboardError = switch error {
+                case APIError.statusCode(401, _): self.tr("ui.dashboard.auth_failed")
+                case APIError.statusCode(403, _): self.tr("ui.dashboard.forbidden")
+                case APIError.invalidResponse, is DecodingError: self.tr("ui.dashboard.invalid_response")
+                default: self.tr("ui.dashboard.unavailable")
                 }
             }
             if self.apiStatus != .degraded {
@@ -587,13 +584,26 @@ extension AppViewModel {
         }
     }
 
-    func runNoResponseAction(_ name: String, operation: () async throws -> Void) async {
+    @discardableResult
+    func runNoResponseAction(_ name: String, operation: () async throws -> Void) async -> Bool {
+        guard self.canUseController, !Task.isCancelled else { return false }
+        self.ensureAPIClient()
+        let client = self.apiClient
         do {
-            ensureAPIClient()
             try await operation()
+            guard client === self.apiClient, !Task.isCancelled else { return false }
             appendLog(level: "info", message: tr("log.action.success", name))
+            return true
         } catch {
+            guard client === self.apiClient, !Task.isCancelled, !error.isRequestCancellation else { return false }
             appendLog(level: "error", message: tr("log.action.failed", name, error.localizedDescription))
+            return false
         }
+    }
+}
+
+extension Error {
+    var isRequestCancellation: Bool {
+        self is CancellationError || (self as? URLError)?.code == .cancelled
     }
 }

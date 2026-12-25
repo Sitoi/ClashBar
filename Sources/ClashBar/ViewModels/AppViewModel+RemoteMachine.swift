@@ -4,7 +4,7 @@ struct LocalSessionState: Codable {
     let wasRunning: Bool
     let configName: String?
     let settings: EditableSettingsSnapshot?
-    let systemProxyEnabled: Bool
+    var systemProxyEnabled: Bool
     let tunStack: String?
     let selections: [String: String]
 }
@@ -20,10 +20,11 @@ extension AppViewModel {
         guard self.canSwitchMachine, self.remoteMachineStore.startupMode != mode else { return }
         if mode == .dashboard {
             guard confirmStop?() ?? self.confirmSwitchToRemoteMode(), self.canSwitchMachine else { return }
-            let state = self.captureLocalSession()
-            guard await self.stopLocalRuntimeForRemoteMode() else { return }
+            var state = self.captureLocalSession()
+            guard await self.stopLocalRuntimeForRemoteMode(state: &state) else { return }
             self.encodeToDefaults(state, key: self.suspendedLocalSessionKey)
             self.localSessionBeforePreview = nil
+            self.localControllerBeforePreview = nil
         }
         self.flushPendingMihomoLogsIfNeeded()
         self.remoteMachineStore.startupMode = mode
@@ -105,14 +106,14 @@ extension AppViewModel {
     }
 
     /// The current API client may already point to a remote machine. Stop only our child process.
-    private func stopLocalRuntimeForRemoteMode() async -> Bool {
+    private func stopLocalRuntimeForRemoteMode(state: inout LocalSessionState) async -> Bool {
         self.coreActionState = .stopping
         defer { self.coreActionState = .idle }
         self.cancelProxyPortsAutoSave()
         self.cancelDeferredEditableSettingsOverlaySync()
         if self.isSystemProxyEnabled {
             do {
-                try await self.applySystemProxy(enabled: false, host: "127.0.0.1", ports: .disabled)
+                state.systemProxyEnabled = try await self.releaseManagedSystemProxy()
                 self.isSystemProxyEnabled = false
                 self.resetSystemProxyObservedState()
             } catch {
@@ -156,6 +157,7 @@ extension AppViewModel {
         // Retire the transport as well as the streams. A retry must never use another machine's credentials.
         self.apiClient = nil
         self.apiStatus = .unknown
+        self.lastAPIRefreshErrorFingerprint = nil
         self.dashboardError = nil
         self.remoteConfig = nil
         self.remotePortEdits.removeAll()
@@ -182,7 +184,12 @@ extension AppViewModel {
 
     func activateRemoteDashboard(_ machine: RemoteMachine?) {
         guard machine != nil || self.isRemoteOnly else { return }
-        if !self.showsDashboard { self.localSessionBeforePreview = self.captureLocalSession() }
+        if !self.showsDashboard {
+            self.localSessionBeforePreview = self.captureLocalSession()
+            if self.canUseController {
+                self.localControllerBeforePreview = (self.controller, self.controllerSecret)
+            }
+        }
         self.resetMachineSession()
         self.currentMode = .rule
         self.activeMenuTab = .proxy
@@ -228,7 +235,15 @@ extension AppViewModel {
         self.appendLog(level: "info", message: self.tr("log.remote.switched_to_local"))
         let configPath = await self.resolveSelectedConfigPath()
         guard !self.showsDashboard else { return }
-        if let configPath {
+        let previous = self.localControllerBeforePreview
+        self.localControllerBeforePreview = nil
+        if self.processManager.isRunning, let previous {
+            // The on-disk file may have changed while previewing another machine.
+            self.controller = previous.address
+            self.controllerSecret = previous.secret
+            self.refreshControllerUIURL()
+            self.ensureAPIClient()
+        } else if let configPath {
             self.applyExternalControllerFromSelectedConfigFile(configPath: configPath)
         } else {
             let fallback = "127.0.0.1:9090"

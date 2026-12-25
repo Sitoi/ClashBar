@@ -3,6 +3,53 @@ import Testing
 @testable import ClashBar
 
 struct RegressionTests {
+    @Test func `controller paths encode individual names exactly once`() throws {
+        let api = MihomoAPIService(controller: "127.0.0.1:9090", secret: nil)
+        let name = "香港 01 / Tokyo + 50% #? 🇯🇵"
+        let endpoints: [Endpoint] = [
+            .switchProxy(name: name, target: "B"),
+            .groupDelay(name: name, url: "https://example.test", timeout: 3000),
+            .proxyDelay(name: name, url: "https://example.test", timeout: 3000),
+            .updateRuleProvider(name: name),
+            .updateProxyProvider(name: name),
+        ]
+        for endpoint in endpoints {
+            let task = try api.makeWebSocketTask(for: endpoint)
+            defer { task.cancel() }
+            let url = try #require(task.originalRequest?.url)
+            let path = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath)
+            #expect(path.split(separator: "/").contains { $0.removingPercentEncoding == name })
+        }
+    }
+
+    @Test func `invalid subscriptions cannot replace a config or expose response contents`() throws {
+        let service = ConfigImportService()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let original = Data("proxies: []".utf8)
+        try original.write(to: url)
+        for response in ["secret: sample-secret", "<html>proxies: sample-secret</html>", "# proxies: []"] {
+            do {
+                try service.writeConfigData(Data(response.utf8), to: url)
+                Issue.record("Invalid subscription was saved")
+            } catch {
+                #expect(!error.localizedDescription.contains("sample-secret"))
+            }
+            #expect(try Data(contentsOf: url) == original)
+        }
+        #expect(try !service.isSupportedRemoteConfigURL(#require(URL(string: "https:///profile"))))
+    }
+
+    @Test func `configuration checks preserve supported key formats`() throws {
+        let service = ConfigImportService()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        for text in ["\u{FEFF}proxies: []", "'proxy-providers': {}", "{mode: rule, proxy-groups: []}"] {
+            try service.writeConfigData(Data(text.utf8), to: url)
+            #expect(try Data(contentsOf: url) == Data(text.utf8))
+        }
+    }
+
     @Test func `traffic rates keep the displayed value and unit together`() {
         let idle = ValueFormatter.speed(0)
         let kilobytes = ValueFormatter.speed(1536)

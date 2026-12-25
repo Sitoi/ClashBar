@@ -58,6 +58,8 @@ extension AppViewModel {
                 guard self.remoteMachineStore.activeTarget == .remote(machine) else { return }
                 let detail = switch error {
                 case APIError.statusCode(401, _): self.tr("ui.dashboard.auth_failed")
+                case APIError.statusCode(403, _): self.tr("ui.dashboard.forbidden")
+                case APIError.invalidResponse, is DecodingError: self.tr("ui.dashboard.invalid_response")
                 case APIError.statusCode(404, _), APIError.statusCode(405, _): self.tr("ui.remote.unsupported")
                 case let error as URLError where error.code == .timedOut:
                     self.tr("ui.remote.timeout")

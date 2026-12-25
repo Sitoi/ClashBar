@@ -160,6 +160,7 @@ enum RemoteConfigRefreshPhase: Equatable {
     case idle
     case refreshing
     case failed
+    case reloadFailed
 }
 
 struct RemoteConfigMenuState: Equatable {

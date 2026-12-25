@@ -77,6 +77,8 @@
 "ui.remote.unsupported" = "This remote controller does not support the operation.";
 "ui.dashboard.setup" = "Add your remote Mihomo API address and secret to switch proxies, track traffic and manage connections.";
 "ui.dashboard.auth_failed" = "Authentication failed. Check the API secret in Manage Machines.";
+"ui.dashboard.forbidden" = "Access denied. Check the API permissions for this machine.";
+"ui.dashboard.invalid_response" = "Unexpected response. Check the Mihomo API address and whether a login page is intercepting requests.";
 "ui.dashboard.unavailable" = "Cannot reach the remote API. Check the address and network. Retrying automatically.";
 "ui.machine.local" = "Local";
 "ui.machine.manage" = "Manage Remote Machines";
@@ -124,6 +126,12 @@
 "ui.quick.remote.filename_label" = "File Name";
 "ui.quick.remote.filename_placeholder" = "Leave empty to infer automatically";
 "ui.quick.remote.refreshing" = "Refreshing";
+"app.config.recovered" = "Previous configuration restored";
+"log.config.recovery_failed" = "Could not recover the configuration or save its snapshot: %@";
+"log.config.rejected_copy" = "Rejected configuration saved to %@";
+"log.config.empty" = "The configuration is empty. Save a complete file and retry.";
+"log.config.apply_failed" = "Could not apply %@: %@";
+"ui.quick.remote.reload_failed" = "Reload failed. The previous file was restored. Check the logs and retry.";
 "ui.quick.remote.refresh_failed" = "Refresh Failed";
 "ui.quick.ssid.bound_label" = "Bound Wi-Fi: %@";
 "ui.quick.ssid.bind_current_named" = "Bind Current Wi-Fi: %@";
@@ -339,13 +347,15 @@
 "app.core.alert.start_failed.title" = "Core Start Failed";
 "app.core.alert.restart_failed.title" = "Core Restart Failed";
 "app.core.alert.process_terminated.title" = "Core Terminated Unexpectedly";
+"app.core.error.controller_invalid" = "Invalid external-controller. Use an IP address or localhost and a port from 1 to 65535.";
+"app.core.error.controller_unavailable" = "The local controller port is in use or unavailable. Check external-controller and retry.";
 "app.core.error.binary_not_found" = "No mihomo core was found. Copy an executable named \"mihomo\" to %@, then start ClashBar Core again.";
 "app.core.setup_required.title" = "Install Mihomo Core";
 "app.core.setup_required.message" = "This build does not bundle mihomo. Before first use, copy an executable named \"mihomo\" into:\n%@\n\nClashBar will load the core from that folder.";
 
 "log.process.terminated" = "mihomo terminated with code %d";
 "log.working_dir_init_failed" = "Failed to initialize working directory: %@";
-"log.start.no_config" = "No config file selected";
+"log.start.no_config" = "No configuration found. Import a local YAML file or add a subscription, then start the core again.";
 "log.start.failed" = "Failed to start core: %@";
 "log.restart.failed" = "Failed to restart core: %@";
 "log.network.offline_auto_stop" = "Network offline detected. Core stopped and will auto-start after recovery.";
@@ -368,7 +378,7 @@
 "log.config.import_local.failed" = "Failed to import local config (%@): %@";
 "log.config.import_remote.success" = "Imported subscription: %@";
 "log.config.import_remote.failed" = "Failed to import subscription (%@): %@";
-"log.config.remote.invalid_url" = "Invalid subscription URL: %@";
+"log.config.remote.invalid_url" = "Invalid subscription URL. Check the HTTP or HTTPS address.";
 "log.config.remote.no_sources" = "No subscription sources available for update";
 "log.config.remote.update_item_failed" = "Subscription update failed (%@): %@";
 "log.config.remote.update_summary" = "Subscription update completed: %d succeeded, %d failed";

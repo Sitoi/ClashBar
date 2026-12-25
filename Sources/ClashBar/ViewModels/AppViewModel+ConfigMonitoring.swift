@@ -38,7 +38,7 @@ extension AppViewModel {
     func recordConfigWrite(to url: URL) {
         guard let monitor = self.configDirectoryMonitor else { return }
         self.configFileSignatureSnapshot[url.lastPathComponent] = ConfigFileSignature(url: url)
-        guard self.configService.selectedConfig == url else { return }
+        guard self.configService.isSelected(url) else { return }
         self.pendingConfigChangeRestart = false
         monitor.updateSelectedFile(url)
         self.scheduleConfigDirectoryRefresh()
@@ -117,12 +117,7 @@ extension AppViewModel {
                 self.pendingConfigChangeRestart = false
                 return
             }
-            if signature.size <= 0, signature == ConfigFileSignature(url: selected) {
-                // A later write event will resume monitoring without polling a permanently empty file.
-                self.pendingConfigChangeRestart = false
-                return
-            }
-            guard signature.isStable(at: selected), !self.isCoreActionProcessing else {
+            guard signature == ConfigFileSignature(url: selected), !self.isCoreActionProcessing else {
                 self.scheduleConfigDirectoryRefresh()
                 return
             }

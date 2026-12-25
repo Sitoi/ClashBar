@@ -36,7 +36,15 @@ extension AppViewModel {
     }
 
     func restoreSavedConfigDirectory() {
+        let savedName = self.defaults.string(forKey: self.selectedConfigKey)
         configService.setConfigDirectory(workingDirectoryManager.configDirectoryURL)
+        if let savedName,
+           let saved = configService.availableConfigs.first(where: { $0.lastPathComponent == savedName })
+        {
+            configService.selectConfig(saved)
+        } else {
+            self.restoreLastSuccessfulConfigIfAvailable()
+        }
         if let selected = configService.selectedConfig {
             _ = self.syncSelectedConfigSelection(selected)
         }
@@ -71,7 +79,7 @@ extension AppViewModel {
     }
 
     func ensureAPIClient() {
-        guard !self.needsRemoteMachine else { return }
+        guard self.canUseController else { return }
         if let apiClient {
             apiClient.updateCredentials(controller: controller, secret: controllerSecret)
         } else {

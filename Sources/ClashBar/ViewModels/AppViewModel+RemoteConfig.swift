@@ -13,7 +13,7 @@ extension AppViewModel {
 
         let urlText = input.urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let remoteURL = URL(string: urlText), isSupportedRemoteConfigURL(remoteURL) else {
-            let message = tr("log.config.remote.invalid_url", urlText)
+            let message = tr("log.config.remote.invalid_url")
             appendLog(level: "error", message: message)
             self.presentRemoteConfigImportResultAlert(success: false, message: message)
             return
@@ -28,10 +28,11 @@ extension AppViewModel {
         }
 
         let targetURL = configDirectory.appendingPathComponent(fileName, isDirectory: false)
-        let existsAlready = FileManager.default.fileExists(atPath: targetURL.path)
-        let existingIsRemote = self.remoteConfigSubscriptions[fileName] != nil
+        let expected = ConfigFileSignature(url: targetURL)
+        let existsAlready = expected.size >= 0
+        let existingSubscription = self.remoteConfigSubscriptions[fileName]
 
-        if existsAlready, !existingIsRemote {
+        if existsAlready, existingSubscription == nil {
             guard self.confirmOverwriteConfig(named: fileName) else {
                 appendLog(level: "info", message: tr("log.config.import.cancelled", fileName))
                 return
@@ -41,7 +42,10 @@ extension AppViewModel {
         do {
             let userAgent = await remoteSubscriptionUserAgent()
             let data = try await downloadRemoteConfigData(from: remoteURL, userAgent: userAgent)
-            let didWrite = try writeConfigData(data, to: targetURL)
+            try Task.checkCancellation()
+            guard self.configService.configDirectory == configDirectory,
+                  self.remoteConfigSubscriptions[fileName] == existingSubscription else { return }
+            try await self.installConfigData(data, at: targetURL, expected: expected)
 
             let subscription = RemoteConfigSubscription(
                 urlString: remoteURL.absoluteString,
@@ -49,17 +53,13 @@ extension AppViewModel {
                 autoUpdateIntervalHours: input.autoUpdateIntervalHours,
                 lastUpdateCheckAt: Date())
             self.upsertRemoteConfigSubscription(for: fileName, subscription: subscription)
+            self.setRemoteConfigMenuState(for: fileName, phase: .idle)
             let message = tr("log.config.import_remote.success", fileName)
             appendLog(level: "info", message: message)
-
-            if didWrite, existsAlready, self.shouldAutoReloadCurrentConfig(updatedFileNames: [fileName]) {
-                self.recordConfigWrite(to: targetURL)
-                await self.reloadConfig()
-            }
-
             self.presentRemoteConfigImportResultAlert(success: true, message: message)
         } catch {
-            let message = tr("log.config.import_remote.failed", fileName, error.localizedDescription)
+            guard !Task.isCancelled, !error.isRequestCancellation else { return }
+            let message = tr("log.config.import_remote.failed", fileName, self.coreErrorMessage(error))
             appendLog(level: "error", message: message)
             self.presentRemoteConfigImportResultAlert(success: false, message: message)
         }
@@ -69,75 +69,30 @@ extension AppViewModel {
         guard let configDirectory = ensureConfigDirectoryAvailable() else { return }
         pruneRemoteConfigSubscriptionsIfNeeded()
 
-        let subscriptions = remoteConfigSubscriptions
+        let subscriptions = self.remoteConfigSubscriptions
         guard !subscriptions.isEmpty else {
             appendLog(level: "info", message: tr("log.config.remote.no_sources"))
             return
         }
 
         let userAgent = await remoteSubscriptionUserAgent()
-        var updatedFileNames: Set<String> = []
-        var failedCount = 0
-
+        var successes = 0
+        var failures = 0
         for fileName in subscriptions.keys.sorted() {
-            guard let sub = subscriptions[fileName],
-                  let remoteURL = URL(string: sub.urlString),
-                  isSupportedRemoteConfigURL(remoteURL)
-            else {
-                failedCount += 1
-                appendLog(
-                    level: "error",
-                    message: tr(
-                        "log.config.remote.update_item_failed",
-                        fileName,
-                        tr("log.config.remote.invalid_url", subscriptions[fileName]?.urlString ?? fileName)))
-                continue
-            }
-
-            let targetURL = configDirectory.appendingPathComponent(fileName, isDirectory: false)
-            let checkAt = Date()
-            do {
-                let data = try await downloadRemoteConfigData(from: remoteURL, userAgent: userAgent)
-                guard let refreshedSubscription = self.checkedRemoteConfigSubscription(
-                    for: fileName,
-                    baseline: sub,
-                    at: checkAt)
-                else {
-                    continue
-                }
-                let didWrite = try self.writeConfigData(data, to: targetURL)
-                self.remoteConfigSubscriptions[fileName] = refreshedSubscription
-                if didWrite {
-                    updatedFileNames.insert(fileName)
-                    self.refreshConfigStateAfterMutation()
-                    self.recordConfigWrite(to: targetURL)
-                }
-            } catch {
-                guard let refreshedSubscription = self.checkedRemoteConfigSubscription(
-                    for: fileName,
-                    baseline: sub,
-                    at: checkAt)
-                else {
-                    continue
-                }
-                self.remoteConfigSubscriptions[fileName] = refreshedSubscription
-                failedCount += 1
-                appendLog(
-                    level: "error",
-                    message: tr("log.config.remote.update_item_failed", fileName, error.localizedDescription))
+            guard !Task.isCancelled else { return }
+            guard subscriptions[fileName] == self.remoteConfigSubscriptions[fileName] else { continue }
+            switch await self.refreshSubscription(named: fileName, in: configDirectory, userAgent: userAgent) {
+            case .success: successes += 1
+            case .failed: failures += 1
+            case .skipped: continue
             }
         }
-
-        self.persistRemoteConfigSubscriptions()
-        appendLog(level: "info", message: tr("log.config.remote.update_summary", updatedFileNames.count, failedCount))
-
-        if self.shouldAutoReloadCurrentConfig(updatedFileNames: updatedFileNames) {
-            await self.reloadConfig()
-        }
+        guard successes + failures > 0, !Task.isCancelled else { return }
+        appendLog(level: "info", message: tr("log.config.remote.update_summary", successes, failures))
     }
 
     func deleteConfigFile(named fileName: String) async {
-        guard self.confirmDeleteConfig(named: fileName),
+        guard !self.isCoreActionProcessing, self.confirmDeleteConfig(named: fileName),
               let configDirectory = ensureConfigDirectoryAvailable() else { return }
 
         let targetURL = configDirectory.appendingPathComponent(fileName, isDirectory: false)
@@ -151,6 +106,14 @@ extension AppViewModel {
             return
         }
 
+        do {
+            try self.workingDirectoryManager.discardLastGoodConfig(named: fileName)
+        } catch {
+            self.appendLog(level: "error", message: self.tr("log.config.recovery_failed", error.localizedDescription))
+        }
+        if self.defaults.string(forKey: self.lastSuccessfulConfigPathKey) == targetURL.path {
+            self.defaults.removeObject(forKey: self.lastSuccessfulConfigPathKey)
+        }
         self.removeRemoteConfigSubscription(for: fileName)
         _ = configService.reloadConfigs()
         syncConfigDisplayState()
@@ -247,93 +210,71 @@ extension AppViewModel {
     }
 
     func refreshRemoteConfigFile(named fileName: String) async {
-        guard self.remoteConfigMenuState(for: fileName).phase != .refreshing,
-              let configDirectory = self.ensureConfigDirectoryAvailable() else { return }
-
+        guard let directory = self.ensureConfigDirectoryAvailable() else { return }
         self.pruneRemoteConfigSubscriptionsIfNeeded()
+        _ = await self.refreshSubscription(named: fileName, in: directory)
+    }
+
+    private enum SubscriptionRefreshResult {
+        case success, failed, skipped
+    }
+
+    private func refreshSubscription(
+        named fileName: String,
+        in configDirectory: URL,
+        userAgent: String? = nil) async -> SubscriptionRefreshResult
+    {
+        let previousPhase = self.remoteConfigMenuState(for: fileName).phase
+        guard !Task.isCancelled, previousPhase != .refreshing,
+              let sub = self.remoteConfigSubscriptions[fileName] else { return .skipped }
+        guard let remoteURL = URL(string: sub.urlString), isSupportedRemoteConfigURL(remoteURL) else {
+            let reason = tr("log.config.remote.invalid_url")
+            self.appendLog(level: "error", message: tr("log.config.remote.update_item_failed", fileName, reason))
+            self.setRemoteConfigMenuState(for: fileName, phase: .failed)
+            return .failed
+        }
+
         self.setRemoteConfigMenuState(for: fileName, phase: .refreshing)
         defer {
             if self.remoteConfigMenuState(for: fileName).phase == .refreshing {
-                self.setRemoteConfigMenuState(for: fileName, phase: .idle)
+                self.setRemoteConfigMenuState(for: fileName, phase: previousPhase)
             }
         }
 
-        guard let sub = self.remoteConfigSubscriptions[fileName],
-              let remoteURL = URL(string: sub.urlString),
-              isSupportedRemoteConfigURL(remoteURL)
-        else {
-            let stored = self.remoteConfigSubscriptions[fileName]?.urlString ?? fileName
-            let reason = tr("log.config.remote.invalid_url", stored)
-            self.appendLog(level: "error", message: tr("log.config.remote.update_item_failed", fileName, reason))
-            self.setRemoteConfigMenuState(for: fileName, phase: .failed)
-            return
-        }
-
+        let targetURL = configDirectory.appendingPathComponent(fileName, isDirectory: false)
+        let expected = ConfigFileSignature(url: targetURL)
         let checkAt = Date()
         do {
-            let userAgent = await self.remoteSubscriptionUserAgent()
-            let data = try await self.downloadRemoteConfigData(from: remoteURL, userAgent: userAgent)
-            guard let refreshedSubscription = self.checkedRemoteConfigSubscription(
-                for: fileName,
-                baseline: sub,
-                at: checkAt)
-            else {
-                return
-            }
-            let targetURL = configDirectory.appendingPathComponent(fileName, isDirectory: false)
-            let didWrite = try self.writeConfigData(data, to: targetURL)
-
-            self.remoteConfigSubscriptions[fileName] = refreshedSubscription
+            let agent = if let userAgent { userAgent } else { await self.remoteSubscriptionUserAgent() }
+            try Task.checkCancellation()
+            let data = try await self.downloadRemoteConfigData(from: remoteURL, userAgent: agent)
+            try Task.checkCancellation()
+            guard self.configService.configDirectory == configDirectory,
+                  self.remoteConfigSubscriptions[fileName] == sub else { return .skipped }
+            try await self.installConfigData(data, at: targetURL, expected: expected)
+            guard self.remoteConfigSubscriptions[fileName] == sub else { return .skipped }
+            let refreshed = sub.markChecked(at: checkAt)
+            self.remoteConfigSubscriptions[fileName] = refreshed
             self.persistRemoteConfigSubscriptions()
-
-            if didWrite {
-                self.refreshConfigStateAfterMutation()
-                self.recordConfigWrite(to: targetURL)
-
-                if self.shouldAutoReloadCurrentConfig(updatedFileNames: [fileName]) {
-                    await self.reloadConfig()
-                }
-            }
-
             self.setRemoteConfigMenuState(
                 for: fileName,
                 phase: .idle,
-                updatedAt: self.remoteConfigUpdatedAt(for: fileName) ?? Date())
+                updatedAt: self.remoteConfigUpdatedAt(for: fileName))
+            return .success
         } catch {
-            guard let refreshedSubscription = self.checkedRemoteConfigSubscription(
-                for: fileName,
-                baseline: sub,
-                at: checkAt)
-            else {
-                return
-            }
-            self.remoteConfigSubscriptions[fileName] = refreshedSubscription
+            guard !Task.isCancelled, !error.isRequestCancellation,
+                  self.configService.configDirectory == configDirectory,
+                  self.remoteConfigSubscriptions[fileName] == sub else { return .skipped }
+            self.remoteConfigSubscriptions[fileName] = sub.markChecked(at: checkAt)
             self.persistRemoteConfigSubscriptions()
             self.appendLog(
                 level: "error",
-                message: tr("log.config.remote.update_item_failed", fileName, error.localizedDescription))
-            self.setRemoteConfigMenuState(for: fileName, phase: .failed)
-        }
-    }
-
-    func reloadConfig() async {
-        guard !self.showsDashboard else { return }
-        let actionName = tr("log.action_name.reload_config")
-        let settings = self.currentEditableSettingsSnapshot()
-        let target = self.remoteMachineStore.activeTarget
-
-        do {
-            ensureAPIClient()
-            guard let configPath = await self.resolveSelectedConfigPath() else {
-                appendLog(level: "error", message: tr("log.start.no_config"))
-                return
-            }
-            guard !self.showsDashboard, target == self.remoteMachineStore.activeTarget else { return }
-            try await self.clientOrThrow().requestNoResponse(.putConfigs(force: false, path: configPath, payload: nil))
-            try await self.restoreCoreSettingsAfterUpdate(settings, target: target)
-            appendLog(level: "info", message: tr("log.action.success", actionName))
-        } catch {
-            appendLog(level: "error", message: tr("log.action.failed", actionName, error.localizedDescription))
+                message: tr("log.config.remote.update_item_failed", fileName, self.coreErrorMessage(error)))
+            self.setRemoteConfigMenuState(
+                for: fileName,
+                phase: error is ConfigReloadFailure ? .reloadFailed : .failed,
+                updatedAt: self.remoteConfigUpdatedAt(for: fileName))
+            return .failed
         }
     }
 
@@ -369,11 +310,6 @@ extension AppViewModel {
         selectedConfigName = selected.lastPathComponent
         defaults.set(selected.lastPathComponent, forKey: selectedConfigKey)
         return selected.path
-    }
-
-    func shouldAutoReloadCurrentConfig(updatedFileNames: Set<String>) -> Bool {
-        guard !updatedFileNames.isEmpty, isRuntimeRunning, !isRemoteTarget else { return false }
-        return updatedFileNames.contains(selectedConfigName)
     }
 
     @discardableResult
@@ -504,7 +440,9 @@ extension AppViewModel {
             return current
         }
 
-        guard let client = try? clientOrThrow(), let fetched: VersionInfo = try? await client.request(.version) else {
+        guard let client = try? clientOrThrow(), let fetched: VersionInfo = try? await client.request(.version),
+              client === self.apiClient, !Task.isCancelled
+        else {
             return Self.defaultMihomoVersionForUserAgent
         }
 
@@ -537,15 +475,6 @@ extension AppViewModel {
         self.refreshConfigStateAfterMutation()
     }
 
-    private func checkedRemoteConfigSubscription(
-        for fileName: String,
-        baseline: RemoteConfigSubscription,
-        at checkAt: Date) -> RemoteConfigSubscription?
-    {
-        guard self.remoteConfigSubscriptions[fileName] == baseline else { return nil }
-        return baseline.markChecked(at: checkAt)
-    }
-
     private func remoteConfigUpdatedAt(for fileName: String) -> Date? {
         guard let configURL = self.configService.availableConfigs.first(where: { $0.lastPathComponent == fileName })
         else {
@@ -563,8 +492,8 @@ extension AppViewModel {
         let phase: RemoteConfigRefreshPhase = switch current.phase {
         case .refreshing:
             .refreshing
-        case .failed:
-            current.updatedAt == updatedAt ? .failed : .idle
+        case .failed, .reloadFailed:
+            current.updatedAt == updatedAt ? current.phase : .idle
         case .idle:
             .idle
         }
@@ -623,6 +552,8 @@ extension AppViewModel {
     }
 
     func performDueRemoteConfigAutoUpdatesIfNeeded() async {
+        // Let launch acquire the core before a due subscription starts validation.
+        guard !self.isCoreActionProcessing, self.autoStartTask == nil || self.didAttemptAutoStart else { return }
         let due = remoteConfigSubscriptions
             .compactMap { $0.value.isDue() ? $0.key : nil }
             .sorted()

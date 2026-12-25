@@ -48,6 +48,7 @@ final class RemoteMachineStore: ObservableObject {
 
     private struct Probe {
         let generation: Int
+        let previousStatus: MachineConnectionStatus
         let task: Task<MachineConnectionStatus, Never>
     }
 
@@ -151,8 +152,9 @@ final class RemoteMachineStore: ObservableObject {
     func stopPeriodicConnectivityChecks() {
         self.connectivityTimer?.cancel()
         self.connectivityTimer = nil
-        for probe in self.probes.values {
+        for (id, probe) in self.probes {
             probe.task.cancel()
+            self.machineStatuses[id] = probe.previousStatus
         }
         self.probes.removeAll()
     }
@@ -160,7 +162,8 @@ final class RemoteMachineStore: ObservableObject {
     private func startProbe(for machine: RemoteMachine) -> Task<MachineConnectionStatus, Never> {
         guard self.machines.contains(machine) else { return Task { .unknown } }
 
-        self.cancelProbe(for: machine.id)
+        if let probe = self.probes[machine.id] { return probe.task }
+        let previousStatus = self.statusFor(machine.id)
         self.nextProbeGeneration += 1
         let generation = self.nextProbeGeneration
         self.machineStatuses[machine.id] = .checking
@@ -179,7 +182,7 @@ final class RemoteMachineStore: ObservableObject {
             self.probes[machine.id] = nil
             return status
         }
-        self.probes[machine.id] = Probe(generation: generation, task: task)
+        self.probes[machine.id] = Probe(generation: generation, previousStatus: previousStatus, task: task)
         return task
     }
 

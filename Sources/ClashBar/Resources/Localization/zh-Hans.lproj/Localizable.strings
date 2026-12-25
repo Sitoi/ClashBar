@@ -79,6 +79,8 @@
 "ui.remote.unsupported" = "当前远程控制器不支持此操作。";
 "ui.dashboard.setup" = "添加远程 Mihomo 的 API 地址和密钥，即可切换节点、查看流量和管理连接。";
 "ui.dashboard.auth_failed" = "远程认证失败，请在机器管理中检查 API 密钥。";
+"ui.dashboard.forbidden" = "远程 API 拒绝访问，请检查这台机器的访问权限。";
+"ui.dashboard.invalid_response" = "返回内容异常，请检查 Mihomo API 地址，以及请求是否被重定向到登录页。";
 "ui.dashboard.unavailable" = "无法连接远程 API，请检查地址和网络。正在自动重试。";
 "ui.machine.local" = "本地";
 "ui.machine.manage" = "管理远程机器";
@@ -126,6 +128,12 @@
 "ui.quick.remote.filename_label" = "文件名";
 "ui.quick.remote.filename_placeholder" = "留空则自动推断";
 "ui.quick.remote.refreshing" = "刷新中";
+"app.config.recovered" = "已恢复可用配置";
+"log.config.recovery_failed" = "未能恢复配置或保存快照：%@";
+"log.config.rejected_copy" = "未通过的配置已另存至 %@";
+"log.config.empty" = "配置文件为空。请保存完整配置后重试。";
+"log.config.apply_failed" = "配置应用失败（%@）：%@";
+"ui.quick.remote.reload_failed" = "重载失败，已恢复更新前的文件。请检查日志后重试。";
 "ui.quick.remote.refresh_failed" = "刷新失败";
 "ui.quick.ssid.bound_label" = "绑定 Wi-Fi: %@";
 "ui.quick.ssid.bind_current_named" = "绑定当前 Wi-Fi：%@";
@@ -341,13 +349,15 @@
 "app.core.alert.start_failed.title" = "启动内核失败";
 "app.core.alert.restart_failed.title" = "重启内核失败";
 "app.core.alert.process_terminated.title" = "内核异常退出";
+"app.core.error.controller_invalid" = "控制地址 external-controller 无效。请填写 IP 地址或 localhost，并指定 1 到 65535 之间的端口。";
+"app.core.error.controller_unavailable" = "本地控制端口已被占用或不可用。请检查 external-controller 后重试。";
 "app.core.error.binary_not_found" = "当前版本未内置 mihomo。请先将名为“mihomo”的可执行文件复制到以下目录，再重新启动 ClashBar Core：\n%@";
 "app.core.setup_required.title" = "安装 Mihomo 内核";
 "app.core.setup_required.message" = "当前版本不内置 mihomo。首次使用前，请将名为“mihomo”的可执行文件复制到以下目录：\n%@\n\nClashBar 之后会从该目录读取内核。";
 
 "log.process.terminated" = "mihomo 已退出，退出码 %d";
 "log.working_dir_init_failed" = "初始化工作目录失败: %@";
-"log.start.no_config" = "未选择配置文件";
+"log.start.no_config" = "没有可用的配置文件。请导入本地 YAML 文件或添加订阅，然后重新启动内核。";
 "log.start.failed" = "启动内核失败: %@";
 "log.restart.failed" = "重启内核失败: %@";
 "log.network.offline_auto_stop" = "检测到网络断开，已停止内核；网络恢复后将自动启动。";
@@ -370,7 +380,7 @@
 "log.config.import_local.failed" = "导入本地配置失败（%@）: %@";
 "log.config.import_remote.success" = "已导入订阅：%@";
 "log.config.import_remote.failed" = "导入订阅失败（%@）: %@";
-"log.config.remote.invalid_url" = "订阅链接不合法: %@";
+"log.config.remote.invalid_url" = "订阅链接无效，请检查 HTTP 或 HTTPS 地址。";
 "log.config.remote.no_sources" = "没有可更新的订阅来源";
 "log.config.remote.update_item_failed" = "订阅更新失败（%@）: %@";
 "log.config.remote.update_summary" = "订阅更新完成：成功 %d，失败 %d";

@@ -171,11 +171,14 @@ final class ConfigDirectoryManager {
             includingPropertiesForKeys: Array(keys),
             options: [.skipsHiddenFiles])) ?? []
 
-        return children.filter { fileURL in
+        // Directory enumeration can canonicalize /var to /private/var. Keep the
+        // same base URL used for selection, subscription writes and monitoring.
+        return children.compactMap { fileURL -> URL? in
             let resolved = fileURL.resolvingSymlinksInPath()
             let isRegularFile = (try? resolved.resourceValues(forKeys: keys).isRegularFile) ?? false
             let fileExtension = fileURL.pathExtension.lowercased()
-            return isRegularFile && (fileExtension == "yaml" || fileExtension == "yml")
+            guard isRegularFile, fileExtension == "yaml" || fileExtension == "yml" else { return nil }
+            return directory.appendingPathComponent(fileURL.lastPathComponent, isDirectory: false)
         }.sorted {
             $0.lastPathComponent < $1.lastPathComponent
         }
@@ -184,9 +187,21 @@ final class ConfigDirectoryManager {
 
 struct ConfigImportService {
     private let maxRemoteConfigBytes = 5 * 1024 * 1024
+    private let session: URLSession?
+
+    init(session: URLSession? = nil) {
+        self.session = session
+    }
 
     @discardableResult
     func writeConfigData(_ data: Data, to targetURL: URL) throws -> Bool {
+        try self.validateImport(data)
+        if let existing = try? Data(contentsOf: targetURL), existing == data { return false }
+        try data.write(to: targetURL, options: .atomic)
+        return true
+    }
+
+    func validateImport(_ data: Data) throws {
         guard !data.isEmpty else {
             throw NSError(
                 domain: "ClashBar.ConfigImport",
@@ -195,23 +210,12 @@ struct ConfigImportService {
         }
 
         guard self.validateClashConfigData(data) else {
-            let preview = String(data: data.prefix(200), encoding: .utf8) ?? "<binary data>"
-            let message = """
-            Remote config is not a valid Clash configuration (missing proxy keys). \
-            Content preview: \(preview)
-            """
+            let message = "Invalid Clash configuration. Expected proxies, proxy-groups or proxy-providers."
             throw NSError(
                 domain: "ClashBar.ConfigImport",
                 code: 422,
                 userInfo: [NSLocalizedDescriptionKey: message])
         }
-
-        if let existing = try? Data(contentsOf: targetURL), existing == data {
-            return false
-        }
-
-        try data.write(to: targetURL, options: .atomic)
-        return true
     }
 
     private func validateClashConfigData(_ data: Data) -> Bool {
@@ -219,11 +223,23 @@ struct ConfigImportService {
             return false
         }
 
-        let hasProxies = text.contains("proxies:")
-        let hasProxyGroups = text.contains("proxy-groups:")
-        let hasProxyProviders = text.contains("proxy-providers:")
-
-        return hasProxies || hasProxyGroups || hasProxyProviders
+        // Ignore comments and error pages that merely mention a proxy key.
+        let whitespace = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))
+        let content = text.trimmingCharacters(in: whitespace)
+        guard !content.hasPrefix("<") else { return false }
+        let keys = ["proxies", "proxy-groups", "proxy-providers"]
+        if content.hasPrefix("{"),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+            return keys.contains { object[$0] != nil }
+        }
+        let flowMapping = content.hasPrefix("{") && content.hasSuffix("}")
+        let body = flowMapping ? content.dropFirst().dropLast() : content[...]
+        return body.split(whereSeparator: { $0.isNewline || (flowMapping && $0 == ",") }).contains { line in
+            guard let colon = line.firstIndex(of: ":") else { return false }
+            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
+            return keys.contains { key == $0 || key == "\"\($0)\"" || key == "'\($0)'" }
+        }
     }
 
     func normalizedConfigFileName(_ fileName: String, fallback: String? = nil) -> String? {
@@ -259,15 +275,17 @@ struct ConfigImportService {
     }
 
     func isSupportedRemoteConfigURL(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased() else { return false }
+        guard let scheme = url.scheme?.lowercased(), url.host?.isEmpty == false else { return false }
         return scheme == "http" || scheme == "https"
     }
 
     func downloadRemoteConfigData(from remoteURL: URL, userAgent: String? = nil) async throws -> Data {
-        let session = URLSessionFactory.makeEphemeralSession(options: .init(
+        let session = self.session ?? URLSessionFactory.makeEphemeralSession(options: .init(
             timeoutIntervalForRequest: 15,
             timeoutIntervalForResource: 30))
-        defer { session.finishTasksAndInvalidate() }
+        defer {
+            if self.session == nil { session.finishTasksAndInvalidate() }
+        }
 
         var request = URLRequest(url: remoteURL)
         if let userAgent {
@@ -331,6 +349,10 @@ final class ConfigService {
 
     var selectedConfig: URL? {
         self.configManager.selectedConfig
+    }
+
+    func isSelected(_ file: URL) -> Bool {
+        self.selectedConfig?.resolvingSymlinksInPath().path == file.resolvingSymlinksInPath().path
     }
 
     func chooseConfigDirectory() -> URL? {

@@ -46,8 +46,12 @@ extension AppViewModel {
 
     func updateProxyProvider(name: String) async {
         guard !providerUpdating.contains(name) else { return }
+        self.ensureAPIClient()
+        let client = self.apiClient
         providerUpdating.insert(name)
-        defer { providerUpdating.remove(name) }
+        defer {
+            if client === self.apiClient { providerUpdating.remove(name) }
+        }
 
         await self.runSingleProviderUpdate(
             actionName: tr("log.action_name.update_proxy_provider", name),
@@ -298,8 +302,7 @@ extension AppViewModel {
     }
 
     private func runSingleProviderUpdate(actionName: String, operation: @escaping () async throws -> Void) async {
-        await runNoResponseAction(actionName) {
-            try await operation()
+        if await runNoResponseAction(actionName, operation: operation) {
             await self.refreshProvidersAndRules()
         }
     }
