@@ -313,8 +313,9 @@ final class StatusItemController: NSObject {
     }
 
     private func openPopover(relativeTo button: NSStatusBarButton) {
-        self.ensurePopoverContent()
         self.refreshPopoverMaximumHeight()
+        self.ensurePopoverContent()
+        self.popoverHostingController?.view.layoutSubtreeIfNeeded()
         self.applyPopoverSize(
             preferredHeight: self.popoverLayoutModel.resolvedPanelHeight,
             preserveHorizontalPosition: false)

@@ -1,7 +1,9 @@
 import SwiftUI
 
 enum MenuBarLayoutTokens {
-    static let panelWidth: CGFloat = 360
+    static let panelWidth: CGFloat = 388
+    static let panelInset: CGFloat = 8
+    static let sectionSpacing: CGFloat = 12
 
     static let space1: CGFloat = 1
     static let space2: CGFloat = 2
@@ -9,15 +11,23 @@ enum MenuBarLayoutTokens {
     static let space6: CGFloat = 6
     static let space8: CGFloat = 8
 
+    static let downloadColor = Color.blue
+    static let uploadColor = Color.mint
+
     static let stroke: CGFloat = 0.65
 
-    static let panelCornerRadius: CGFloat = 10
+    static let panelCornerRadius: CGFloat = 16
     static let cornerRadius: CGFloat = 6
 
     static let compactRowHeight: CGFloat = 20
-    static let rowHeight: CGFloat = 32
+    static let proxyGroupRowHeight: CGFloat = 23
+    static let controlRowHeight: CGFloat = 26
+    static let rowHeight: CGFloat = 34
+    static let sectionHeaderHeight: CGFloat = 26
 
-    static let rowLeadingIcon: CGFloat = 16
+    static let rowIconWidth: CGFloat = 20
+    static let rowTextOffset = rowIconWidth + space6
+    static let contentWidth = panelWidth - 2 * (panelInset + space4)
 
     static let minimumScale: CGFloat = 0.85
 
@@ -38,7 +48,7 @@ enum MenuBarLayoutTokens {
 
     enum FontSize {
         static let statusBar: CGFloat = 10
-        static let caption: CGFloat = 10
+        static let caption: CGFloat = 11
         static let subheadline: CGFloat = 11
         static let callout: CGFloat = 12
         static let body: CGFloat = 13

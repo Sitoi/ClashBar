@@ -54,12 +54,12 @@ enum ValueFormatter {
         return f
     }()
 
-    static func speed(_ value: Int64) -> String {
+    static func speed(_ value: Int64) -> (value: String, unit: String) {
         let normalized = max(0, value)
         if normalized >= 1024 * 1024 {
-            return String(format: "%.2f MB/s", Double(normalized) / (1024 * 1024))
+            return (String(format: "%.2f", Double(normalized) / (1024 * 1024)), "MB/s")
         }
-        return String(format: "%.2f KB/s", Double(normalized) / 1024)
+        return (String(format: "%.2f", Double(normalized) / 1024), "KB/s")
     }
 
     static func bytesInteger(_ value: Int64) -> String {
@@ -111,15 +111,6 @@ enum ValueFormatter {
             return self.compactNoSpace(value: Double(normalized) / (1024 * 1024), unit: "MB")
         }
         return self.compactNoSpace(value: Double(normalized) / 1024, unit: "KB")
-    }
-
-    static func bytesOrDash(_ value: Int64?) -> String {
-        guard let value else { return "--" }
-        return self.bytesCompact(value)
-    }
-
-    static func speedAndTotal(rate: Int64, total: Int64?) -> String {
-        "\(self.speed(rate)) · \(self.bytesOrDash(total))"
     }
 
     static func dateTime(_ date: Date) -> String {

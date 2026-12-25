@@ -95,29 +95,9 @@ struct AttachedPopoverMenu<Label: View, Content: View>: View {
     @ViewBuilder
     var popoverContent: some View {
         if self.shouldBuildPopoverContent {
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 0) {
-                    self.content {
-                        self.dismissPopover()
-                    }
-                }
+            AttachedMenuSurface(width: self.width, maxHeight: self.maxHeight) {
+                self.content { self.dismissPopover() }
             }
-            .scrollIndicators(.hidden)
-            .frame(width: self.width, alignment: .leading)
-            .frame(maxHeight: self.maxHeight)
-            .padding(T.space8)
-            .background {
-                AppMaterialSurface(
-                    cornerRadius: T.panelCornerRadius,
-                    fallbackStyle: .material(.regularMaterial),
-                    stroke: self.nativeSeparator.opacity(0.46),
-                    lineWidth: T.stroke)
-            }
-            .shadow(
-                color: self.nativeShadow.opacity(T.Shadow.standard.opacity),
-                radius: T.Shadow.standard.radius,
-                x: T.Shadow.standard.x,
-                y: T.Shadow.standard.y)
         }
     }
 
@@ -147,119 +127,122 @@ struct AttachedPopoverMenu<Label: View, Content: View>: View {
     }
 }
 
-struct AttachedPopoverMenuItem: View {
-    enum SelectionIndicatorPlacement {
-        case leading
-        case trailing
-    }
-
-    let title: String
-    var subtitle: String?
-    var leadingSymbol: String?
-    var leadingTint: Color = .secondary
-    var trailingStatusText: String?
-    var trailingStatusTextColor: Color?
-    var showLeadingDot: Bool = false
-    var selected: Bool = false
-    var selectionIndicatorPlacement: SelectionIndicatorPlacement = .leading
-    var destructive: Bool = false
-    let action: () -> Void
-    @State private var isHovered = false
+struct AttachedMenuSurface<Content: View>: View {
+    var width: CGFloat?
+    var maxHeight: CGFloat?
+    @ViewBuilder let content: Content
 
     var body: some View {
-        Button {
-            self.action()
-        } label: {
-            HStack(spacing: T.space6) {
-                if self.showLeadingDot {
-                    Circle()
-                        .fill(self.leadingTint)
-                        .frame(width: 8, height: 8)
-                        .frame(width: 12, alignment: .center)
-                } else if let leadingSymbol {
-                    Image(systemName: leadingSymbol)
-                        .font(.app(size: T.FontSize.caption, weight: .semibold))
-                        .foregroundStyle(self.leadingTint)
-                        .frame(width: 12, alignment: .center)
-                } else if self.selectionIndicatorPlacement == .leading {
-                    Image(systemName: "checkmark")
-                        .font(.app(size: T.FontSize.caption, weight: .semibold))
-                        .opacity(self.selected ? 1 : 0)
-                        .frame(width: 12, alignment: .center)
-                } else {
-                    Color.clear
-                        .frame(width: 12, height: 12)
-                }
-                VStack(alignment: .leading, spacing: T.space1) {
-                    Text(self.title)
-                        .font(.app(size: T.FontSize.body, weight: .medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.app(size: T.FontSize.caption, weight: .regular))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .foregroundStyle(self.isHovered ? self.nativeSelectedMenuText
-                                .opacity(0.9) : self.nativeSecondaryLabel)
-                    }
-                }
-                Spacer(minLength: 0)
-                if let trailingStatusText = self.trailingStatusText?.trimmedNonEmpty {
-                    Text(trailingStatusText)
-                        .font(.app(size: T.FontSize.caption, weight: .regular))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .foregroundStyle(self.trailingStatusForeground)
-                }
-                if self.selected, self.selectionIndicatorPlacement == .trailing {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.app(size: T.FontSize.caption, weight: .semibold))
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(self.trailingSelectionForeground)
-                }
+        ScrollView(.vertical) {
+            VStack(alignment: .leading, spacing: 0) {
+                self.content
             }
-            .foregroundStyle(self.itemForeground)
-            .padding(.horizontal, T.space6)
-            .padding(.vertical, T.space2)
-            .background(
-                RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
-                    .fill(self.itemBackground))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
+        .scrollIndicators(.hidden)
+        .padding(T.space6)
+        .frame(
+            minWidth: self.width ?? 208,
+            idealWidth: self.width,
+            maxWidth: self.width ?? 560,
+            maxHeight: self.maxHeight ?? 480)
+        .background {
+            AppMaterialSurface(
+                cornerRadius: T.panelCornerRadius,
+                fallbackStyle: .material(.regularMaterial),
+                stroke: self.nativeSeparator.opacity(0.46),
+                lineWidth: T.stroke)
+                .overlay {
+                    self.panelTint.clipShape(RoundedRectangle(cornerRadius: T.panelCornerRadius, style: .continuous))
+                }
+        }
+    }
+}
+
+struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
+    let title: String
+    let subtitle: String?
+    let leadingSymbol: String?
+    let selected: Bool
+    let status: Status
+    let control: Control
+    let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(
+        title: String,
+        subtitle: String? = nil,
+        leadingSymbol: String? = nil,
+        selected: Bool = false,
+        @ViewBuilder status: () -> Status = { EmptyView() },
+        @ViewBuilder control: () -> Control = { EmptyView() },
+        action: @escaping () -> Void)
+    {
+        self.title = title
+        self.subtitle = subtitle
+        self.leadingSymbol = leadingSymbol
+        self.selected = selected
+        self.status = status()
+        self.control = control()
+        self.action = action
+    }
+
+    var body: some View {
+        HStack(spacing: T.space4) {
+            if self.isEnabled {
+                Button(action: self.action) { self.rowLabel }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(self.selected ? .isSelected : [])
+            } else {
+                self.rowLabel.accessibilityElement(children: .combine)
+            }
+            self.control
+        }
+        .padding(.horizontal, T.space4)
+        .background(
+            RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
+                .fill(self.nativeRowFill(active: self.selected, hovered: self.isHovered && self.isEnabled)))
         .onHover { self.isHovered = $0 }
     }
 
-    private var itemForeground: Color {
-        if self.isHovered {
-            return self.nativeSelectedMenuText
-        }
-        return self.destructive ? .red : self.nativePrimaryLabel
-    }
+    private var rowLabel: some View {
+        HStack(spacing: T.space6) {
+            Image(systemName: self.selected ? "checkmark" : self.leadingSymbol ?? "checkmark")
+                .font(.app(size: T.FontSize.callout, weight: self.selected ? .bold : .medium))
+                .foregroundStyle(self.selected ? self.nativeAccent : self.nativeSecondaryLabel)
+                .opacity(self.selected || self.leadingSymbol != nil ? 1 : 0)
+                .frame(width: T.rowIconWidth)
+                .accessibilityHidden(true)
 
-    private var itemBackground: Color {
-        self.isHovered ? self.nativeHoverFill : .clear
-    }
+            VStack(alignment: .leading, spacing: T.space1) {
+                Text(self.title)
+                    .font(.app(size: T.FontSize.body, weight: self.selected ? .semibold : .regular))
+                    .foregroundStyle(self.isEnabled ? self.nativePrimaryLabel : self.nativeSecondaryLabel)
+                    .minimumScaleFactor(T.FontSize.callout / T.FontSize.body)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.app(size: T.FontSize.caption))
+                        .monospacedDigit()
+                        .foregroundStyle(self.nativeSecondaryLabel)
+                }
+            }
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help([self.title, self.subtitle].compactMap(\.self).joined(separator: "\n"))
 
-    private var trailingSelectionForeground: Color {
-        if self.isHovered {
-            return self.nativeSelectedMenuText
+            self.status
         }
-        return self.nativeAccent
-    }
-
-    private var trailingStatusForeground: Color {
-        if self.isHovered {
-            return self.nativeSelectedMenuText.opacity(0.96)
-        }
-        return self.trailingStatusTextColor ?? self.nativeSecondaryLabel
+        .padding(.vertical, self.subtitle == nil ? 0 : T.space2)
+        .frame(minHeight: T.proxyGroupRowHeight)
+        .contentShape(Rectangle())
     }
 }
 
 struct AttachedPopoverMenuDivider: View {
     var body: some View {
         Divider()
+            .padding(.horizontal, T.space4)
             .padding(.vertical, T.space2)
     }
 }

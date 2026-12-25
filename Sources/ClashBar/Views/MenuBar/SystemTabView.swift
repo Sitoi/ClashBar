@@ -6,10 +6,9 @@ private typealias T = MenuBarLayoutTokens
 private struct SettingsSelectionRowConfiguration<Option: Hashable> {
     let title: String
     let symbol: String
-    let valueText: String
+    let selection: Option
     let options: [Option]
     let optionTitle: (Option) -> String
-    let isSelected: (Option) -> Bool
     let onSelect: (Option) -> Void
 }
 
@@ -17,35 +16,8 @@ struct SystemTabView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
     @EnvironmentObject var remoteMachineStore: RemoteMachineStore
     @Binding var showRemoteMachineManager: Bool
+    let layout: SettingsLayout
     @State private var isExceptionsExpanded = false
-
-    func settingsCardHeader(_ title: String, symbol: String) -> some View {
-        HStack(spacing: T.space6) {
-            Image(systemName: symbol)
-                .font(.app(size: T.FontSize.caption, weight: .semibold))
-                .foregroundStyle(nativeTertiaryLabel)
-            Text(title)
-                .font(.app(size: T.FontSize.body, weight: .bold))
-                .foregroundStyle(nativeTertiaryLabel)
-                .textCase(.uppercase)
-            Spacer(minLength: 0)
-        }
-        .menuRowPadding(vertical: T.space2)
-    }
-
-    func settingsRowLabel(symbol: String, title: String) -> some View {
-        HStack(spacing: T.space6) {
-            Image(systemName: symbol)
-                .font(.app(size: T.FontSize.caption, weight: .semibold))
-                .foregroundStyle(nativeTertiaryLabel)
-                .frame(width: 14, alignment: .center)
-            Text(title)
-                .font(.app(size: T.FontSize.body, weight: .medium))
-                .foregroundStyle(nativePrimaryLabel)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-    }
 
     func settingsToggleRow(
         _ title: String,
@@ -54,71 +26,45 @@ struct SystemTabView: TranslatingView {
         isDisabled: Bool = false) -> some View
     {
         HStack(spacing: T.space8) {
-            self.settingsRowLabel(symbol: symbol, title: title)
+            self.controlRowLabel(symbol: symbol, title: title)
                 .layoutPriority(1)
             Spacer(minLength: 0)
-            Toggle("", isOn: isOn)
+            Toggle(title, isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .disabled(isDisabled)
         }
-        .menuRowPadding(vertical: T.space4)
+        .padding(.horizontal, T.space4)
+        .frame(height: SettingsLayout.rowHeight)
     }
 
-    func settingsMenuRow(
-        _ title: String,
-        symbol: String,
-        valueText: String,
-        controlWidth: CGFloat? = nil,
-        popoverWidth: CGFloat? = nil,
-        @ViewBuilder options: @escaping (_ dismiss: @escaping () -> Void) -> some View) -> some View
-    {
-        let resolvedControlWidth = controlWidth ?? self.settingsMenuControlWidth
-
-        return HStack(spacing: T.space8) {
-            self.settingsRowLabel(symbol: symbol, title: title)
+    private func settingsMenuRow(_ title: String, symbol: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack(spacing: T.space8) {
+            self.controlRowLabel(symbol: symbol, title: title)
                 .layoutPriority(1)
             Spacer(minLength: 0)
-            AttachedPopoverMenu(width: popoverWidth ?? resolvedControlWidth) { _ in
-                HStack(spacing: T.space2) {
-                    Text(valueText)
-                        .foregroundStyle(nativeSecondaryLabel)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Image(systemName: "chevron.right")
-                        .font(.app(size: T.FontSize.caption, weight: .semibold))
-                        .foregroundStyle(nativeTertiaryLabel)
-                }
-                .font(.app(size: T.FontSize.caption, weight: .medium))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            } content: { dismiss in
-                options(dismiss)
-            }
-            .frame(width: resolvedControlWidth, alignment: .trailing)
-            .appBorderedButtonStyle()
-            .controlSize(.small)
+            control()
+                .fillControlWidth()
+                .frame(width: self.settingsMenuControlWidth, alignment: .trailing)
         }
-        .menuRowPadding(vertical: T.space4)
+        .padding(.horizontal, T.space4)
+        .frame(height: SettingsLayout.rowHeight)
     }
 
     private func settingsSelectionRow(
         _ configuration: SettingsSelectionRowConfiguration<some Hashable>) -> some View
     {
-        self.settingsMenuRow(
-            configuration.title,
-            symbol: configuration.symbol,
-            valueText: configuration.valueText)
-        { dismiss in
-            ForEach(configuration.options, id: \.self) { option in
-                AttachedPopoverMenuItem(
-                    title: configuration.optionTitle(option),
-                    selected: configuration.isSelected(option))
-                {
-                    configuration.onSelect(option)
-                    dismiss()
+        let selection = Binding(get: { configuration.selection }, set: { configuration.onSelect($0) })
+        return self.settingsMenuRow(configuration.title, symbol: configuration.symbol) {
+            Picker(configuration.title, selection: selection) {
+                ForEach(configuration.options, id: \.self) { option in
+                    Text(configuration.optionTitle(option)).tag(option)
                 }
             }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .controlSize(.small)
         }
     }
 
@@ -141,13 +87,15 @@ struct SystemTabView: TranslatingView {
                 }
             })
         return HStack(spacing: T.space8) {
-            self.settingsRowLabel(symbol: symbol, title: title)
+            self.controlRowLabel(symbol: symbol, title: title)
                 .layoutPriority(1)
 
             Spacer(minLength: 0)
 
             TextField(self.tr("ui.placeholder.port"), text: text)
                 .textFieldStyle(.roundedBorder)
+                .controlSize(.small)
+                .accessibilityLabel(title)
                 .font(.app(size: T.FontSize.body, weight: .regular))
                 .foregroundStyle(nativePrimaryLabel)
                 .multilineTextAlignment(.trailing)
@@ -212,7 +160,6 @@ struct SystemTabView: TranslatingView {
         .appBorderedButtonStyle()
         .controlSize(.small)
         .disabled(!self.maintenanceActionEnabled)
-        .opacity(self.maintenanceActionEnabled ? 1 : 0.62)
     }
 
     func settingsFeedbackBanner(text: String, color: Color, symbol: String) -> some View {
@@ -267,13 +214,11 @@ struct SystemTabView: TranslatingView {
     }
 
     var settingsMenuControlWidth: CGFloat {
-        let contentWidth = T.panelWidth - (T.space8 * 2)
-        return min(152, max(118, contentWidth * 0.43))
+        min(152, max(118, T.contentWidth * 0.44))
     }
 
     var settingsPortFieldWidth: CGFloat {
-        let contentWidth = T.panelWidth - (T.space8 * 2)
-        return min(108, max(92, contentWidth * 0.30))
+        min(108, max(92, T.contentWidth * 0.31))
     }
 
     var maintenanceActionEnabled: Bool {
@@ -336,11 +281,16 @@ struct SystemTabView: TranslatingView {
             self.showRemoteMachineManager = true
         } label: {
             HStack {
-                self.settingsRowLabel(symbol: "server.rack", title: self.tr("ui.machine.manage"))
+                self.controlRowLabel(symbol: "server.rack", title: self.tr("ui.machine.manage"))
                 Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(self.nativeSecondaryLabel)
+                Image(systemName: "chevron.right")
+                    .frame(width: T.rowIconWidth)
+                    .font(.app(size: T.FontSize.caption, weight: .semibold))
+                    .foregroundStyle(self.nativeSecondaryLabel)
             }
-            .menuRowPadding(vertical: T.space4)
+            .padding(.horizontal, T.space4)
+            .frame(height: SettingsLayout.rowHeight)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!self.appViewModel.canSwitchMachine)
@@ -352,10 +302,9 @@ struct SystemTabView: TranslatingView {
         self.settingsSelectionRow(.init(
             title: self.tr("ui.settings.app_mode"),
             symbol: "rectangle.connected.to.line.below",
-            valueText: self.tr(mode.titleKey),
+            selection: mode,
             options: StartupMode.allCases,
             optionTitle: { self.tr($0.titleKey) },
-            isSelected: { $0 == mode },
             onSelect: { selection in
                 Task { await self.appViewModel.setAppMode(selection) }
             }))
@@ -364,27 +313,23 @@ struct SystemTabView: TranslatingView {
         self.settingsSelectionRow(.init(
             title: self.tr("ui.settings.menu_bar_style"),
             symbol: "menubar.rectangle",
-            valueText: self.statusBarModeLabel(self.appViewModel.statusBarDisplayMode),
+            selection: self.appViewModel.statusBarDisplayMode,
             options: StatusBarDisplayMode.allCases,
             optionTitle: self.statusBarModeLabel,
-            isSelected: { self.appViewModel.statusBarDisplayMode == $0 },
             onSelect: { self.appViewModel.statusBarDisplayMode = $0 }))
         self.settingsSelectionRow(.init(
             title: self.tr("ui.settings.language"),
             symbol: "character.book.closed",
-            valueText: self.appViewModel.uiLanguage == .zhHans ? self.tr("ui.language.zh_hans") : self
-                .tr("ui.language.en"),
+            selection: self.appViewModel.uiLanguage,
             options: AppLanguage.allCases,
             optionTitle: { $0 == .zhHans ? self.tr("ui.language.zh_hans") : self.tr("ui.language.en") },
-            isSelected: { self.appViewModel.uiLanguage == $0 },
             onSelect: self.appViewModel.setUILanguage))
         self.settingsSelectionRow(.init(
             title: self.tr("ui.settings.appearance"),
             symbol: "circle.lefthalf.filled",
-            valueText: self.appearanceModeLabel(self.appViewModel.appearanceMode),
+            selection: self.appViewModel.appearanceMode,
             options: AppAppearanceMode.allCases,
             optionTitle: self.appearanceModeLabel,
-            isSelected: { self.appViewModel.appearanceMode == $0 },
             onSelect: self.appViewModel.setAppearanceMode))
     }
 
@@ -397,8 +342,8 @@ struct SystemTabView: TranslatingView {
             ("ui.settings.port.redir", "arrowshape.turn.up.right", self.$appViewModel.settingsRedirPort, .redir),
             ("ui.settings.port.tproxy", "shield.lefthalf.filled", self.$appViewModel.settingsTProxyPort, .tproxy),
         ]
-        let local = !self.appViewModel.showsDashboard
-        let hasConfig = local || self.appViewModel.remoteConfig != nil
+        let local = self.layout.local
+        let hasConfig = self.layout.hasConfig
         let coreToggleItems: [(id: String, title: String, symbol: String, isOn: Binding<Bool>)] = [
             (
                 AppViewModel.EditableCoreSetting.allowLan.id,
@@ -426,10 +371,9 @@ struct SystemTabView: TranslatingView {
                 "network.badge.shield.half.filled",
                 { await self.appViewModel.flushDNSCache() }),
         ]
-        let selectedLogLevel = self.appViewModel.stringValue(for: .logLevel)
-        return VStack(alignment: .leading, spacing: T.space6) {
+        return VStack(alignment: .leading, spacing: SettingsLayout.sectionSpacing) {
             VStack(spacing: 0) {
-                self.settingsCardHeader(
+                self.menuSectionHeader(
                     self.tr("ui.section.basic_settings"),
                     symbol: "slider.horizontal.3")
                 self.appPreferences
@@ -446,16 +390,9 @@ struct SystemTabView: TranslatingView {
                         isOn: self.$appViewModel.autoStartCoreEnabled)
                 }
                 if hasConfig {
-                    self.settingsSelectionRow(.init(
-                        title: self.tr("ui.settings.log_level"),
-                        symbol: "text.alignleft",
-                        valueText: selectedLogLevel,
-                        options: ConfigLogLevel.allCases,
-                        optionTitle: \.rawValue,
-                        isSelected: { selectedLogLevel.caseInsensitiveCompare($0.rawValue) == .orderedSame },
-                        onSelect: { level in
-                            Task { await self.appViewModel.applyEditableCoreSetting(.logLevel, to: level.rawValue) }
-                        }))
+                    self.settingsMenuRow(self.tr("ui.settings.log_level"), symbol: "text.alignleft") {
+                        self.coreLogLevelMenu
+                    }
                 }
                 if local { self.proxyExceptions }
             }
@@ -463,9 +400,10 @@ struct SystemTabView: TranslatingView {
 
             if hasConfig {
                 VStack(spacing: 0) {
-                    self.settingsCardHeader(
+                    self.menuSectionHeader(
                         self.tr("ui.section.core_settings"),
-                        symbol: "gearshape.2")
+                        symbol: "gearshape.2",
+                        tint: .indigo)
                     ForEach(coreToggleItems, id: \.id) { item in
                         self.settingsToggleRow(
                             item.title,
@@ -476,28 +414,31 @@ struct SystemTabView: TranslatingView {
                 }
 
                 VStack(spacing: 0) {
-                    self.settingsCardHeader(
+                    self.menuSectionHeader(
                         self.tr("ui.section.proxy_ports"),
-                        symbol: "point.3.connected.trianglepath.dotted")
+                        symbol: "point.3.connected.trianglepath.dotted",
+                        tint: .teal)
 
-                    VStack(alignment: .leading, spacing: T.space4) {
+                    VStack(alignment: .leading, spacing: SettingsLayout.portSpacing) {
                         ForEach(proxyPortFields, id: \.titleKey) { item in
                             self.settingsPortFieldRow(
                                 self.tr(item.titleKey),
                                 symbol: item.symbol,
                                 key: item.key,
                                 local: item.text)
+                                .frame(height: SettingsLayout.rowHeight)
                         }
                     }
-                    .menuRowPadding(vertical: T.space4)
+                    .padding(.horizontal, T.space4)
                 }
 
                 VStack(spacing: 0) {
-                    self.settingsCardHeader(
+                    self.menuSectionHeader(
                         self.tr("ui.section.maintenance"),
-                        symbol: "wrench.and.screwdriver")
+                        symbol: "wrench.and.screwdriver",
+                        tint: .orange)
 
-                    VStack(alignment: .leading, spacing: T.space4) {
+                    VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: T.space6) {
                             ForEach(maintenanceActions, id: \.titleKey) { item in
                                 self.maintenanceActionButton(self.tr(item.titleKey), symbol: item.symbol) {
@@ -505,6 +446,7 @@ struct SystemTabView: TranslatingView {
                                 }
                             }
                         }
+                        .frame(height: SettingsLayout.rowHeight)
 
                         HStack(spacing: T.space6) {
                             Button {
@@ -530,7 +472,6 @@ struct SystemTabView: TranslatingView {
                             .appBorderedButtonStyle()
                             .controlSize(.small)
                             .disabled(!self.geoUpdateActionEnabled)
-                            .opacity(self.geoUpdateActionEnabled ? 1 : 0.62)
 
                             if local {
                                 Button {
@@ -543,8 +484,9 @@ struct SystemTabView: TranslatingView {
                                 .controlSize(.small)
                             }
                         }
+                        .frame(height: SettingsLayout.rowHeight)
                     }
-                    .menuRowPadding(vertical: T.space4)
+                    .padding(.horizontal, T.space4)
                 }
             }
         }
@@ -564,7 +506,7 @@ struct SystemTabView: TranslatingView {
             self.isExceptionsExpanded.toggle()
         } label: {
             HStack(spacing: T.space8) {
-                self.settingsRowLabel(
+                self.controlRowLabel(
                     symbol: "arrowshape.turn.up.right.circle",
                     title: self.tr("ui.section.system_proxy_exceptions"))
                     .layoutPriority(1)
@@ -577,16 +519,25 @@ struct SystemTabView: TranslatingView {
                             .lineLimit(1)
                     }
                     Image(systemName: "chevron.right")
+                        .frame(width: T.rowIconWidth)
                         .font(.app(size: T.FontSize.caption, weight: .semibold))
                         .foregroundStyle(nativeTertiaryLabel)
                         .rotationEffect(.degrees(self.isExceptionsExpanded ? 90 : 0))
                 }
                 .font(.app(size: T.FontSize.caption, weight: .medium))
             }
-            .menuRowPadding(vertical: T.space4)
+            .padding(.horizontal, T.space4)
+            .frame(height: SettingsLayout.rowHeight)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
 
+        if self.isExceptionsExpanded {
+            self.proxyExceptionEditor
+        }
+    }
+
+    private var proxyExceptionEditor: some View {
         VStack(alignment: .leading, spacing: T.space4) {
             Text(self.tr("ui.settings.system_proxy_exceptions_hint"))
                 .font(.app(size: T.FontSize.caption, weight: .regular))
@@ -649,8 +600,5 @@ struct SystemTabView: TranslatingView {
             }
         }
         .menuRowPadding(vertical: T.space4)
-        .frame(maxHeight: self.isExceptionsExpanded ? .infinity : 0, alignment: .top)
-        .clipped()
-        .opacity(self.isExceptionsExpanded ? 1 : 0)
     }
 }

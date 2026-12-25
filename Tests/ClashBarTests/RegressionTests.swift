@@ -3,6 +3,56 @@ import Testing
 @testable import ClashBar
 
 struct RegressionTests {
+    @Test func `traffic rates keep the displayed value and unit together`() {
+        let idle = ValueFormatter.speed(0)
+        let kilobytes = ValueFormatter.speed(1536)
+        let megabytes = ValueFormatter.speed(1024 * 1024)
+        #expect(idle.value == "0.00" && idle.unit == "KB/s")
+        #expect(kilobytes.value == "1.50" && kilobytes.unit == "KB/s")
+        #expect(megabytes.value == "1.00" && megabytes.unit == "MB/s")
+    }
+
+    @Test @MainActor func `panel restores the requested height after the screen limit changes`() {
+        let layout = PopoverLayoutModel(maxPanelHeight: 640)
+        layout.requestPanelHeight(640.25)
+        #expect(layout.resolvedPanelHeight == 640)
+        layout.updateMaximumPanelHeight(960)
+        #expect(layout.resolvedPanelHeight == 641)
+        layout.requestPanelHeight(640)
+        #expect(layout.resolvedPanelHeight == 640)
+        layout.requestPanelHeight(120)
+        #expect(layout.resolvedPanelHeight == 280)
+        layout.updateMaximumPanelHeight(250.75)
+        #expect(layout.resolvedPanelHeight == 250)
+    }
+
+    @Test @MainActor func `proxy rows respect visibility and global mode`() {
+        let store = ProxyStore()
+        store.proxyGroups = [
+            ProxyGroup(name: "global", all: []),
+            ProxyGroup(name: "Auto", all: []),
+            ProxyGroup(name: "Private", all: [], hidden: true),
+        ]
+        #expect(store.visibleProxyGroups(hideHiddenGroups: true, currentMode: .rule).map(\.name) == ["Auto"])
+        #expect(store.visibleProxyGroups(hideHiddenGroups: false, currentMode: .rule).count == 2)
+        #expect(store.visibleProxyGroups(hideHiddenGroups: false, currentMode: .global).count == 3)
+    }
+
+    @Test @MainActor func `rule badges count matching policies before type filtering`() {
+        let viewModel = RulesViewModel()
+        let rules = ["GeoSite", "GeoIP", "Rule-Set", "Match"].map {
+            RuleItem(type: $0, payload: "example", proxy: "Auto")
+        } + [RuleItem(type: "IP-CIDR", payload: "example", proxy: "Direct")]
+        viewModel.policyFilter = RulePolicyOption(name: "Auto")
+        viewModel.typeFilter = .ip
+        viewModel.updateVisibleRules(items: rules, providers: [:])
+        #expect(viewModel.output.typeCounts == [.all: 4, .domain: 1, .ip: 1, .ruleSet: 1, .other: 1])
+        #expect(viewModel.output.rules == [rules[1]])
+        viewModel.updateVisibleRules(items: [rules[4]], providers: [:])
+        #expect(viewModel.policyFilter == .all)
+        #expect(viewModel.output.rules == [rules[4]])
+    }
+
     @Test func `group delay includes missing and timed out nodes`() {
         let group = ProxyGroup(name: "auto", all: ["a", "b"])
         #expect(group.measuredDelays(["b": 42]) == ["a": 0, "b": 42])

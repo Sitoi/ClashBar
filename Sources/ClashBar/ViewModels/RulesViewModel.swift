@@ -27,21 +27,15 @@ enum RulesTypeFilter: String, CaseIterable, Identifiable {
         }
     }
 
-    func matches(_ type: String?) -> Bool {
-        guard self != .all else { return true }
+    static func category(for type: String?) -> Self {
         let normalized = type.trimmedOrEmpty.lowercased()
-        guard !normalized.isEmpty else { return self == .other }
-
         if normalized.contains("rule-set") || normalized.contains("ruleset") {
-            return self == .ruleSet
+            return .ruleSet
         }
         if normalized.contains("domain") || normalized.contains("geosite") {
-            return self == .domain
+            return .domain
         }
-        if normalized.contains("ip") || normalized.contains("geoip") {
-            return self == .ip
-        }
-        return self == .other
+        return normalized.contains("ip") ? .ip : .other
     }
 }
 
@@ -92,24 +86,27 @@ final class RulesViewModel: ObservableObject {
     func updateVisibleRules(items: [RuleItem], providers: [String: ProviderDetail]) {
         let policyOptions = self.makePolicyOptions(from: items)
         let keyword = self.filterText.trimmed
+        if !self.policyFilter.isAll, !policyOptions.contains(self.policyFilter) {
+            self.policyFilter = .all
+        }
         let policyFilter = self.policyFilter
         let typeFilter = self.typeFilter
+        let showAll = keyword.isEmpty && policyFilter.isAll && typeFilter == .all
+        var filtered = showAll ? items : []
+        var typeCounts: [RulesTypeFilter: Int] = [.all: 0]
 
-        let base: [RuleItem] = if keyword.isEmpty, policyFilter.isAll {
-            items
-        } else {
-            items.filter { rule in
-                guard policyFilter.isAll || rule.proxy.trimmedOrEmpty == policyFilter.name,
-                      keyword.isEmpty || self.searchText(for: rule).localizedStandardContains(keyword)
-                else {
-                    return false
-                }
-                return true
+        for rule in items {
+            guard policyFilter.isAll || rule.proxy.trimmedOrEmpty == policyFilter.name,
+                  keyword.isEmpty || self.searchText(for: rule).localizedStandardContains(keyword)
+            else { continue }
+
+            let category = RulesTypeFilter.category(for: rule.type)
+            typeCounts[.all, default: 0] += 1
+            typeCounts[category, default: 0] += 1
+            if !showAll, typeFilter == .all || category == typeFilter {
+                filtered.append(rule)
             }
         }
-
-        let typeCounts = self.makeTypeCounts(from: base)
-        let filtered = typeFilter == .all ? base : base.filter { typeFilter.matches($0.type) }
 
         let next = PresentRulesOutput(
             rules: filtered,
@@ -118,24 +115,9 @@ final class RulesViewModel: ObservableObject {
             policyOptions: policyOptions,
             typeCounts: typeCounts)
 
-        if !self.policyFilter.isAll, !next.policyOptions.contains(self.policyFilter) {
-            self.policyFilter = .all
-        }
-
         if next != self.output {
             self.output = next
         }
-    }
-
-    private func makeTypeCounts(from rules: [RuleItem]) -> [RulesTypeFilter: Int] {
-        var counts: [RulesTypeFilter: Int] = [.all: rules.count]
-        for rule in rules {
-            for filter in RulesTypeFilter.allCases where filter != .all && filter.matches(rule.type) {
-                counts[filter, default: 0] += 1
-                break
-            }
-        }
-        return counts
     }
 
     private func makeGroups(from rules: [RuleItem]) -> [RuleGroup] {

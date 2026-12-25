@@ -8,26 +8,12 @@ private enum EditorMode: Hashable {
     case edit(RemoteMachine)
 
     var machine: RemoteMachine? {
-        if case let .edit(machine) = self {
-            return machine
-        }
+        if case let .edit(machine) = self { return machine }
         return nil
     }
 }
 
-private let panelHeight: CGFloat = 500
-private let contentPadding: CGFloat = T.space8 * 2
-private let headerBottomPadding: CGFloat = T.space6 * 2
-private let rowSpacing: CGFloat = T.space8
-private let rowContentSpacing: CGFloat = 12
-private let rowPadding: CGFloat = 10
-private let rowCornerRadius: CGFloat = T.panelCornerRadius
-private let rowIconSize: CGFloat = T.rowHeight
-private let rowActionSize: CGFloat = 26
-private let editorSpacing: CGFloat = 20
-private let formSpacing: CGFloat = T.space8 * 2
-private let fieldSpacing: CGFloat = T.space6
-private let portFieldWidth: CGFloat = 100
+private let machineRowHeight: CGFloat = 48
 
 struct RemoteMachineManagerView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
@@ -36,9 +22,8 @@ struct RemoteMachineManagerView: TranslatingView {
     let onSwitchTarget: (MachineTarget) -> Void
 
     @Environment(\.dismiss) private var dismiss
-
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editorMode: EditorMode?
-    @State private var isHoveringLocalRow = false
 
     private var headerTitle: String {
         if let editorMode {
@@ -48,60 +33,45 @@ struct RemoteMachineManagerView: TranslatingView {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: T.space6) {
             HStack(spacing: T.space6) {
-                Label(self.headerTitle, systemImage: "network")
-                    .font(.app(size: T.FontSize.title3, weight: .semibold))
-                    .foregroundStyle(self.nativePrimaryLabel)
-
+                Image(systemName: "server.rack")
+                    .foregroundStyle(self.nativeAccent)
+                    .frame(width: T.rowIconWidth)
+                Text(self.headerTitle)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
-
-                Button {
-                    if self.editorMode != nil {
-                        self.editorMode = nil
-                    } else {
-                        self.dismiss()
+                if self.editorMode == nil {
+                    Button { self.dismiss() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(self.nativeSecondaryLabel)
+                            .frame(width: T.rowIconWidth, height: T.rowIconWidth)
                     }
-                } label: {
-                    Image(systemName: self.editorMode != nil ? "chevron.left.circle.fill" : "xmark.circle.fill")
-                        .font(.app(size: T.FontSize.title3, weight: .semibold))
-                        .foregroundStyle(self.nativeTertiaryLabel)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help(self.editorMode != nil ? self.tr("ui.action.cancel") : self.tr("ui.action.close"))
-            }
-            .padding([.horizontal, .top], contentPadding)
-            .padding(.bottom, headerBottomPadding)
-
-            ZStack(alignment: .topLeading) {
-                if let mode = self.editorMode {
-                    RemoteMachineEditorView(store: self.store, mode: mode) { machine in
-                        self.editorMode = nil
-                        if self.appViewModel.needsRemoteMachine || self.store.activeTargetID == machine.id {
-                            self.onSwitchTarget(.remote(machine))
-                            self.dismiss()
-                        } else {
-                            self.store.checkConnectivity(for: machine)
-                        }
-                    }
-                    .transition(.asymmetric(
-                        insertion: .move(edge: .trailing).combined(with: .opacity),
-                        removal: .move(edge: .trailing).combined(with: .opacity)))
-                } else {
-                    self.machineList
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .leading).combined(with: .opacity),
-                            removal: .move(edge: .leading).combined(with: .opacity)))
+                    .buttonStyle(.plain)
+                    .help(self.tr("ui.action.close"))
+                    .accessibilityLabel(self.tr("ui.action.close"))
+                    .keyboardShortcut(.cancelAction)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .font(.app(size: T.FontSize.title3, weight: .semibold))
+            .frame(height: T.controlRowHeight)
+            .menuRowPadding(vertical: T.space4)
+
+            if let mode = self.editorMode {
+                RemoteMachineEditorView(
+                    store: self.store,
+                    mode: mode,
+                    onCancel: { self.editorMode = nil },
+                    onComplete: self.didSave)
+            } else {
+                self.machineList
+            }
         }
-        .background(self.nativeControlFill)
-        .frame(width: T.panelWidth, height: panelHeight)
-        .animation(
-            .spring(response: T.AnimationDuration.standard, dampingFraction: 1),
-            value: self.editorMode)
+        .padding(T.panelInset)
+        .frame(width: T.panelWidth)
+        .background(self.panelTint)
+        .background(AppMaterialSurface(cornerRadius: 0, fallbackStyle: .material(.regularMaterial), stroke: .clear))
+        .animation(self.reduceMotion ? nil : .easeOut(duration: T.AnimationDuration.quick), value: self.editorMode)
         .onAppear {
             if self.appViewModel.needsRemoteMachine { self.editorMode = .add }
             self.store.startPeriodicConnectivityChecks()
@@ -110,295 +80,280 @@ struct RemoteMachineManagerView: TranslatingView {
     }
 
     private var machineList: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(spacing: rowSpacing) {
-                    if !self.appViewModel.isRemoteOnly { self.localMachineRow }
+        let showLocal = !self.appViewModel.isRemoteOnly
+        let visibleRows = min(self.store.machines.count, showLocal ? 6 : 7)
 
-                    ForEach(self.store.machines) { machine in
-                        RemoteMachineRowView(
-                            machine: machine,
-                            store: self.store,
-                            onEdit: { self.editorMode = .edit(machine) },
-                            editAccessibilityLabel: self.tr("ui.machine.edit"),
-                            deleteAccessibilityLabel: self.tr("ui.action.delete"),
-                            onSwitchTarget: self.onSwitchTarget,
-                            dismiss: self.dismiss)
+        return VStack(spacing: T.space6) {
+            if showLocal {
+                MachineRow(
+                    target: .local,
+                    address: self.localControllerDisplay,
+                    active: self.store.activeTarget.isLocal,
+                    onSelect: { self.select(.local) })
+            }
+
+            if self.store.machines.isEmpty {
+                VStack(spacing: T.space6) {
+                    Image(systemName: "network")
+                        .font(.system(size: 26, weight: .light))
+                        .foregroundStyle(self.nativeAccent)
+                    Text(self.tr("ui.machine.empty"))
+                        .font(.app(size: T.FontSize.body, weight: .semibold))
+                    Text(self.tr("ui.machine.empty_hint"))
+                        .font(.app(size: T.FontSize.callout))
+                        .foregroundStyle(self.nativeSecondaryLabel)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.vertical, T.sectionSpacing * 2)
+                .padding(.horizontal, T.sectionSpacing)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(self.store.machines) { machine in
+                            MachineRow(
+                                target: .remote(machine),
+                                address: machine.displayAddress,
+                                active: self.store.activeTargetID == machine.id,
+                                status: self.store.statusFor(machine.id),
+                                onSelect: { self.select(.remote(machine)) },
+                                onEdit: { self.editorMode = .edit(machine) },
+                                onDelete: { self.remove(machine) })
+                        }
                     }
                 }
-                .padding(.horizontal, contentPadding)
-                .padding(.bottom, contentPadding)
+                .frame(height: CGFloat(visibleRows) * machineRowHeight)
             }
-            .scrollIndicators(.hidden)
 
-            Button {
-                self.editorMode = .add
-            } label: {
-                Label(self.tr("ui.machine.add"), systemImage: "plus")
-                    .font(.app(size: T.FontSize.body, weight: .medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, T.space8)
+            HStack(spacing: T.space6) {
+                Image(systemName: "network")
+                    .frame(width: T.rowIconWidth)
+                    .foregroundStyle(self.nativeSecondaryLabel)
+                Text(self.tr("ui.machine.count", self.store.machines.count))
+                    .foregroundStyle(self.nativeSecondaryLabel)
+                Spacer()
+                Button {
+                    self.editorMode = .add
+                } label: {
+                    Label(self.tr("ui.machine.add"), systemImage: "plus")
+                }
+                .appBorderedButtonStyle(prominent: true)
             }
-            .appBorderedButtonStyle(prominent: true)
-            .controlSize(.large)
-            .padding(.horizontal, contentPadding)
-            .padding(.bottom, contentPadding)
+            .font(.app(size: T.FontSize.callout))
+            .menuRowPadding(vertical: T.space8)
+            .overlay(alignment: .top) { self.hairline.padding(.horizontal, T.space4) }
         }
     }
 
-    private var localMachineRow: some View {
-        let isActive = self.store.activeTarget.isLocal
+    private func select(_ target: MachineTarget) {
+        self.onSwitchTarget(target)
+        self.dismiss()
+    }
 
-        return Button {
-            guard !isActive else { return }
-            self.onSwitchTarget(.local)
-            self.dismiss()
-        } label: {
-            HStack(spacing: rowContentSpacing) {
-                Image(systemName: "desktopcomputer")
-                    .font(.app(size: T.FontSize.body, weight: .semibold))
-                    .foregroundStyle(self.nativeAccent.opacity(T.Opacity.solid))
-                    .frame(width: rowIconSize)
-
-                VStack(alignment: .leading, spacing: T.space4) {
-                    Text(self.tr("ui.machine.local"))
-                        .font(.app(size: T.FontSize.body, weight: .semibold))
-                        .foregroundStyle(self.nativePrimaryLabel)
-
-                    Text(self.localControllerDisplay)
-                        .font(.app(size: T.FontSize.caption, weight: .regular))
-                        .foregroundStyle(self.nativeSecondaryLabel)
-                }
-
-                Spacer()
-
-                if isActive {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(self.nativePositive.opacity(T.Opacity.solid))
-                }
-            }
-            .padding(rowPadding)
-            .background(
-                self.nativeRowFill(active: isActive, hovered: self.isHoveringLocalRow && !isActive),
-                in: .rect(cornerRadius: rowCornerRadius))
-            .contentShape(Rectangle())
+    private func didSave(_ machine: RemoteMachine) {
+        self.editorMode = nil
+        if self.appViewModel.needsRemoteMachine || self.store.activeTargetID == machine.id {
+            self.select(.remote(machine))
+        } else {
+            self.store.checkConnectivity(for: machine)
         }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            withAnimation(.easeOut(duration: T.AnimationDuration.quick)) {
-                self.isHoveringLocalRow = hovering
-            }
+    }
+
+    private func remove(_ machine: RemoteMachine) {
+        let active = self.store.activeTargetID == machine.id
+        self.store.removeMachine(id: machine.id)
+        guard active else { return }
+        if self.appViewModel.isRemoteOnly {
+            self.appViewModel.activateRemoteDashboard(self.store.dashboardMachine)
+        } else {
+            self.onSwitchTarget(.local)
         }
     }
 }
 
-private struct RemoteMachineRowView: View {
+private struct MachineRow: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
-    let machine: RemoteMachine
-    @ObservedObject var store: RemoteMachineStore
-    let onEdit: () -> Void
-    let editAccessibilityLabel: String
-    let deleteAccessibilityLabel: String
-    let onSwitchTarget: (MachineTarget) -> Void
-    let dismiss: DismissAction
+    let target: MachineTarget
+    let address: String
+    let active: Bool
+    var status: MachineConnectionStatus?
+    let onSelect: () -> Void
+    var onEdit: (() -> Void)?
+    var onDelete: (() -> Void)?
 
-    @State private var isHoveringRow = false
+    @State private var isHovered = false
     @State private var isHoveringEdit = false
     @State private var isHoveringDelete = false
 
-    var body: some View {
-        let status = self.store.statusFor(self.machine.id)
-        let isActive = self.store.activeTargetID == self.machine.id
-        let isSwitchEnabled = status.isConnected && !isActive
-
-        return HStack(spacing: T.space6) {
-            Button {
-                guard isSwitchEnabled else { return }
-                self.onSwitchTarget(.remote(self.machine))
-                self.dismiss()
-            } label: {
-                HStack(spacing: rowContentSpacing) {
-                    Image(systemName: "network")
-                        .font(.app(size: T.FontSize.body, weight: .semibold))
-                        .foregroundStyle(self.machineStatusTint(status))
-                        .frame(width: rowIconSize)
-
-                    VStack(alignment: .leading, spacing: T.space4) {
-                        Text(self.machine.name)
-                            .font(.app(size: T.FontSize.body, weight: .semibold))
-                            .foregroundStyle(self.nativePrimaryLabel)
-
-                        HStack(spacing: T.space4) {
-                            self.statusDot(status)
-
-                            Text(self.machine.displayAddress)
-                                .font(.app(size: T.FontSize.caption, weight: .regular))
-                                .foregroundStyle(self.nativeSecondaryLabel)
-                        }
-                    }
-
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!isSwitchEnabled)
-
-            HStack(spacing: T.space6) {
-                if isActive {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(self.nativePositive.opacity(T.Opacity.solid))
-                }
-
-                self.rowActionButton(
-                    symbol: "pencil",
-                    accessibilityLabel: self.editAccessibilityLabel,
-                    hovered: self.isHoveringEdit,
-                    destructive: false)
-                {
-                    self.onEdit()
-                }
-                .onHover { self.isHoveringEdit = $0 }
-
-                self.rowActionButton(
-                    symbol: "trash",
-                    accessibilityLabel: self.deleteAccessibilityLabel,
-                    hovered: self.isHoveringDelete,
-                    destructive: true)
-                {
-                    self.store.removeMachine(id: self.machine.id)
-                    if isActive {
-                        if self.appViewModel.isRemoteOnly {
-                            self.appViewModel.activateRemoteDashboard(self.store.dashboardMachine)
-                        } else {
-                            self.onSwitchTarget(.local)
-                        }
-                    }
-                }
-                .onHover { self.isHoveringDelete = $0 }
-            }
-        }
-        .padding(rowPadding)
-        .background(
-            self.nativeRowFill(active: isActive, hovered: self.isHoveringRow && !isActive),
-            in: .rect(cornerRadius: rowCornerRadius))
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            withAnimation(.easeOut(duration: T.AnimationDuration.quick)) {
-                self.isHoveringRow = hovering
-            }
-        }
+    private var name: String {
+        if case let .remote(machine) = self.target { return machine.name }
+        return self.tr("ui.machine.local")
     }
 
-    private func rowActionButton(
-        symbol: String,
-        accessibilityLabel: String,
+    var body: some View {
+        let enabled = !self.active && (self.target.isLocal || self.status?.isConnected == true)
+        HStack(spacing: T.space6) {
+            if enabled {
+                Button(action: self.onSelect) { self.machineLabel }
+                    .buttonStyle(.plain)
+            } else {
+                self.machineLabel
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(self.active ? .isSelected : [])
+            }
+
+            if let onEdit, let onDelete {
+                self.rowAction(
+                    "pencil",
+                    title: self.tr("ui.machine.edit"),
+                    hovered: self.isHoveringEdit,
+                    action: onEdit)
+                    .onHover { self.isHoveringEdit = $0 }
+                self.rowAction(
+                    "trash",
+                    title: self.tr("ui.action.delete"),
+                    hovered: self.isHoveringDelete,
+                    destructive: true,
+                    action: onDelete)
+                    .onHover { self.isHoveringDelete = $0 }
+            }
+        }
+        .padding(.horizontal, T.space4)
+        .background(
+            self.nativeRowFill(active: self.active, hovered: self.isHovered && enabled),
+            in: .rect(cornerRadius: T.cornerRadius))
+        .onHover { self.isHovered = $0 }
+    }
+
+    private var machineLabel: some View {
+        HStack(spacing: T.space6) {
+            Image(systemName: self.target.isLocal ? "desktopcomputer" : "server.rack")
+                .font(.app(size: T.FontSize.body, weight: .medium))
+                .frame(width: T.rowIconWidth)
+                .foregroundStyle(self.active ? self.nativeAccent : self.nativeSecondaryLabel)
+            VStack(alignment: .leading, spacing: T.space2) {
+                HStack(spacing: T.space4) {
+                    Text(self.name)
+                        .font(.app(size: T.FontSize.body, weight: .semibold))
+                    if self.active {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.app(size: T.FontSize.caption))
+                            .foregroundStyle(self.nativeAccent)
+                            .accessibilityLabel(self.tr("ui.machine.current"))
+                    }
+                }
+                Text(self.address)
+                    .font(.app(size: T.FontSize.caption))
+                    .foregroundStyle(self.nativeSecondaryLabel)
+                    .truncationMode(.middle)
+            }
+            .help("\(self.name)\n\(self.address)")
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let status = self.status {
+                self.machineStatusLabel(status)
+                    .padding(.trailing, T.space6)
+            }
+        }
+        .frame(height: machineRowHeight)
+        .contentShape(Rectangle())
+    }
+
+    private func rowAction(
+        _ symbol: String,
+        title: String,
         hovered: Bool,
-        destructive: Bool,
+        destructive: Bool = false,
         action: @escaping () -> Void) -> some View
     {
         Button(action: action) {
             Image(systemName: symbol)
-                .frame(
-                    width: rowActionSize,
-                    height: rowActionSize)
+                .font(.app(size: T.FontSize.callout, weight: .medium))
+                .frame(width: T.rowIconWidth, height: T.controlRowHeight)
                 .background(
                     self.nativeActionBackground(hovered: hovered, destructive: destructive),
                     in: .rect(cornerRadius: T.cornerRadius))
         }
         .buttonStyle(.borderless)
         .foregroundStyle(self.nativeActionForeground(hovered: hovered, destructive: destructive))
-        .accessibilityLabel(accessibilityLabel)
-    }
-
-    @ViewBuilder
-    private func statusDot(_ status: MachineConnectionStatus) -> some View {
-        if case .checking = status {
-            ProgressView()
-                .controlSize(.mini)
-        } else {
-            Circle()
-                .fill(self.machineStatusTint(status))
-                .frame(width: T.space6, height: T.space6)
-        }
+        .help(title)
+        .accessibilityLabel("\(title) \(self.name)")
     }
 }
 
 private struct RemoteMachineEditorView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
-    @ObservedObject var store: RemoteMachineStore
+    let store: RemoteMachineStore
     let mode: EditorMode
+    let onCancel: () -> Void
     let onComplete: (RemoteMachine) -> Void
 
-    @State private var name: String = ""
-    @State private var host: String = ""
-    @State private var port: String = "9090"
-    @State private var secret: String = ""
+    @State private var name = ""
+    @State private var host = ""
+    @State private var port = "9090"
+    @State private var secret = ""
     @State private var useHTTPS = false
-
     @FocusState private var isNameFocused: Bool
 
+    private var validPort: Int? {
+        guard let value = Int(self.port), (1...65535).contains(value) else { return nil }
+        return value
+    }
+
     private var isFormValid: Bool {
-        !self.name.trimmingCharacters(in: .whitespaces).isEmpty &&
-            !self.host.trimmingCharacters(in: .whitespaces).isEmpty &&
-            (Int(self.port) ?? 0) > 0 && (Int(self.port) ?? 0) <= 65535
+        self.name.trimmedNonEmpty != nil && self.host.trimmedNonEmpty != nil && self.validPort != nil
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: editorSpacing) {
-            VStack(alignment: .leading, spacing: T.space4) {
-                Text(self.name.trimmingCharacters(in: .whitespaces).isEmpty ? self.tr("ui.machine.field.name") : self
-                    .name)
-                    .font(.app(size: T.FontSize.body, weight: .semibold))
-                    .foregroundStyle(self.nativePrimaryLabel)
-
-                Text(self.connectionPreview)
-                    .font(.app(size: T.FontSize.caption, weight: .regular))
-                    .foregroundStyle(self.nativeSecondaryLabel)
+        VStack(spacing: T.space8) {
+            self.field(self.tr("ui.machine.field.name"), symbol: "tag") {
+                TextField(self.tr("ui.machine.field.name_hint"), text: self.$name)
+                    .focused(self.$isNameFocused)
             }
-            .padding(.bottom, T.space8)
-
-            VStack(alignment: .leading, spacing: formSpacing) {
-                self.nameField
-
-                HStack(spacing: formSpacing) {
-                    self.inputField(title: self.tr("ui.machine.field.host"), text: self.$host, isSecure: false)
-
-                    self.inputField(title: self.tr("ui.machine.field.port"), text: self.$port, isSecure: false)
-                        .frame(maxWidth: portFieldWidth)
-                }
-
-                self.inputField(title: self.tr("ui.machine.field.secret"), text: self.$secret, isSecure: true)
-
-                HStack {
-                    Text("HTTPS")
-                        .font(.app(size: T.FontSize.body, weight: .medium))
-                        .foregroundStyle(self.nativeSecondaryLabel)
-
-                    Spacer()
-
-                    Toggle("", isOn: self.$useHTTPS)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.regular)
-                }
+            self.field(self.tr("ui.machine.field.host"), symbol: "network") {
+                TextField("controller.example.com", text: self.$host)
             }
-
-            Spacer()
-
-            Button(action: self.save) {
-                Text(self.tr("ui.machine.save"))
-                    .font(.app(size: T.FontSize.body, weight: .medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, T.space8)
+            self.field(self.tr("ui.machine.field.port"), symbol: "point.3.connected.trianglepath.dotted") {
+                TextField("9090", text: self.$port)
             }
-            .appBorderedButtonStyle(prominent: true)
-            .controlSize(.large)
-            .disabled(!self.isFormValid)
+            self.field(self.tr("ui.machine.field.secret"), symbol: "key") {
+                SecureField(self.tr("ui.machine.field.optional"), text: self.$secret)
+            }
+            HStack {
+                self.controlRowLabel(symbol: "lock.shield", title: "HTTPS")
+                Spacer()
+                Toggle("HTTPS", isOn: self.$useHTTPS)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+            .frame(height: T.controlRowHeight)
+
+            HStack(spacing: T.space6) {
+                Image(systemName: self.validPort == nil ? "exclamationmark.triangle.fill" : "link")
+                    .frame(width: T.rowIconWidth)
+                Text(self.validPort == nil ? self.tr("ui.machine.field.port_hint") : self.connectionPreview)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .font(.app(size: T.FontSize.callout))
+            .foregroundStyle(self.validPort == nil ? self.nativeWarning : self.nativeSecondaryLabel)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: T.controlRowHeight)
+            .help(self.validPort == nil ? self.tr("ui.machine.field.port_hint") : self.connectionPreview)
+
+            HStack(spacing: T.space8) {
+                Spacer()
+                Button(self.tr("ui.action.cancel"), action: self.onCancel)
+                    .keyboardShortcut(.cancelAction)
+                Button(self.tr("ui.machine.save"), action: self.save)
+                    .appBorderedButtonStyle(prominent: true)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!self.isFormValid)
+            }
+            .padding(.vertical, T.space8)
+            .overlay(alignment: .top) { self.hairline }
         }
-        .padding(.horizontal, contentPadding)
-        .padding(.bottom, contentPadding)
+        .padding(.horizontal, T.space4)
         .onAppear {
             if let machine = self.mode.machine {
                 self.name = machine.name
@@ -412,58 +367,37 @@ private struct RemoteMachineEditorView: TranslatingView {
         }
     }
 
-    private var nameField: some View {
-        VStack(alignment: .leading, spacing: fieldSpacing) {
-            Text(self.tr("ui.machine.field.name"))
-                .font(.app(size: T.FontSize.body, weight: .medium))
-                .foregroundStyle(self.nativeSecondaryLabel)
-
-            TextField("", text: self.$name)
+    private func field(_ title: String, symbol: String, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: T.space8) {
+            self.controlRowLabel(symbol: symbol, title: title)
+                .frame(width: 96, alignment: .leading)
+            content()
                 .textFieldStyle(.roundedBorder)
-                .controlSize(.large)
-                .font(.app(size: T.FontSize.body, weight: .regular))
-                .focused(self.$isNameFocused)
-        }
-    }
-
-    private func inputField(title: String, text: Binding<String>, isSecure: Bool) -> some View {
-        VStack(alignment: .leading, spacing: fieldSpacing) {
-            Text(title)
-                .font(.app(size: T.FontSize.body, weight: .medium))
-                .foregroundStyle(self.nativeSecondaryLabel)
-
-            Group {
-                if isSecure {
-                    SecureField("", text: text)
-                } else {
-                    TextField("", text: text)
-                }
-            }
-            .textFieldStyle(.roundedBorder)
-            .controlSize(.large)
-            .font(.app(size: T.FontSize.body, weight: .regular))
+                .font(.app(size: T.FontSize.body))
+                .accessibilityLabel(title)
         }
     }
 
     private var connectionPreview: String {
-        let resolvedHost = self.host.trimmingCharacters(in: .whitespaces).isEmpty ? "controller.example.com" : self.host
-        let resolvedPort = self.port.trimmingCharacters(in: .whitespaces).isEmpty ? "9090" : self.port
-        let scheme = self.useHTTPS ? "https" : "http"
-        return self.tr("ui.machine.preview", scheme, resolvedHost, resolvedPort)
+        self.tr(
+            "ui.machine.preview",
+            self.useHTTPS ? "https" : "http",
+            self.host.trimmedNonEmpty ?? "controller.example.com",
+            self.port.trimmedNonEmpty ?? "9090")
     }
 
     private func save() {
-        let trimmedName = self.name.trimmingCharacters(in: .whitespaces)
-        let trimmedHost = self.host.trimmingCharacters(in: .whitespaces)
-        let portValue = Int(self.port) ?? 9090
-        let trimmedSecret = self.secret.trimmingCharacters(in: .whitespaces)
-
+        guard let name = self.name.trimmedNonEmpty, let host = self.host.trimmedNonEmpty,
+              let port = self.validPort
+        else {
+            return
+        }
         let machine = RemoteMachine(
             id: self.mode.machine?.id ?? UUID(),
-            name: trimmedName,
-            host: trimmedHost,
-            port: portValue,
-            secret: trimmedSecret.isEmpty ? nil : trimmedSecret,
+            name: name,
+            host: host,
+            port: port,
+            secret: self.secret.trimmingCharacters(in: .whitespaces).nonEmpty,
             useHTTPS: self.useHTTPS)
 
         if self.mode.machine != nil {
@@ -471,7 +405,6 @@ private struct RemoteMachineEditorView: TranslatingView {
         } else {
             self.store.addMachine(machine)
         }
-
         self.onComplete(machine)
     }
 }

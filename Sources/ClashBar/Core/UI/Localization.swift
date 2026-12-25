@@ -31,31 +31,19 @@ enum L10n {
         return String(format: format, locale: self.locale(for: language), arguments: args)
     }
 
+    private static let localizedBundles = Dictionary(uniqueKeysWithValues: AppLanguage.allCases.map { language in
+        let bundles = AppResourceBundleLocator.candidateBundles().compactMap {
+            localizationBundle(in: $0, language: language)
+        }
+        return (language, bundles)
+    })
+
     private static func localizedString(for key: String, language: AppLanguage) -> String {
-        for bundle in AppResourceBundleLocator.candidateBundles() {
-            if let value = self.localizedString(in: bundle, key: key, language: language) {
-                return value
-            }
+        for bundle in self.localizedBundles[language] ?? [] {
+            let value = bundle.localizedString(forKey: key, value: key, table: nil)
+            if value != key { return value }
         }
-
-        if language != .zhHans {
-            for bundle in AppResourceBundleLocator.candidateBundles() {
-                if let fallbackValue = self.localizedString(in: bundle, key: key, language: .zhHans) {
-                    return fallbackValue
-                }
-            }
-        }
-
-        return key
-    }
-
-    private static func localizedString(in bundle: Bundle, key: String, language: AppLanguage) -> String? {
-        guard let localizedBundle = self.localizationBundle(in: bundle, language: language) else {
-            return nil
-        }
-
-        let value = localizedBundle.localizedString(forKey: key, value: key, table: nil)
-        return value == key ? nil : value
+        return language == .zhHans ? key : self.localizedString(for: key, language: .zhHans)
     }
 
     private static func localizationBundle(in bundle: Bundle, language: AppLanguage) -> Bundle? {

@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 final class PopoverLayoutModel: ObservableObject {
-    @Published private(set) var maxPanelHeight: CGFloat
+    private var maxPanelHeight: CGFloat
     @Published private(set) var resolvedPanelHeight: CGFloat
 
     let minPanelHeight: CGFloat
@@ -16,14 +16,14 @@ final class PopoverLayoutModel: ObservableObject {
     {
         self.minPanelHeight = minPanelHeight
         self.maxPanelHeight = max(1, maxPanelHeight.rounded(.down))
-        self.requestedPanelHeight = max(1, preferredPanelHeight)
+        self.requestedPanelHeight = max(1, preferredPanelHeight.rounded(.up))
         self.resolvedPanelHeight = 1
         self.recalculateResolvedPanelHeight()
     }
 
     func requestPanelHeight(_ height: CGFloat) {
-        let normalized = max(1, height)
-        guard abs(self.requestedPanelHeight - normalized) > 0.5 else { return }
+        let normalized = max(1, height.rounded(.up))
+        guard self.requestedPanelHeight != normalized else { return }
 
         self.requestedPanelHeight = normalized
         self.recalculateResolvedPanelHeight()
@@ -31,7 +31,7 @@ final class PopoverLayoutModel: ObservableObject {
 
     func updateMaximumPanelHeight(_ height: CGFloat) {
         let normalized = max(1, height.rounded(.down))
-        guard abs(self.maxPanelHeight - normalized) > 0.5 else { return }
+        guard self.maxPanelHeight != normalized else { return }
 
         self.maxPanelHeight = normalized
         self.recalculateResolvedPanelHeight()
@@ -39,8 +39,8 @@ final class PopoverLayoutModel: ObservableObject {
 
     private func recalculateResolvedPanelHeight() {
         let minimum = min(self.minPanelHeight, self.maxPanelHeight)
-        let resolved = min(self.maxPanelHeight, max(minimum, self.requestedPanelHeight.rounded(.up)))
-        guard abs(self.resolvedPanelHeight - resolved) > 0.5 else { return }
+        let resolved = min(self.maxPanelHeight, max(minimum, self.requestedPanelHeight))
+        guard self.resolvedPanelHeight != resolved else { return }
 
         self.resolvedPanelHeight = resolved
     }

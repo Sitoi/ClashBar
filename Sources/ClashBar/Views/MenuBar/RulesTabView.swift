@@ -17,55 +17,41 @@ struct RulesTabView: TranslatingView {
         let visibleRules = output.rules
         let providerLookup = output.providerLookup
 
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                HStack(spacing: T.space8) {
-                    self.rulesStatChip(title: self.tr("ui.rule.stats.rules"), value: "\(self.proxyStore.rulesCount)")
-                    self.rulesStatChip(
-                        title: self.tr("ui.rule.stats.sets"),
-                        value: "\(self.proxyStore.providerRuleCount)")
-                }
-
-                Spacer(minLength: 0)
-                HStack(spacing: T.space4) {
-                    self.rulesGroupToggle
-                    self.rulesRefreshButton
-                }
-            }
-            .padding(.vertical, T.space6)
-            .overlay(alignment: .bottom) { self.hairline }
-
+        return VStack(alignment: .leading, spacing: T.space8) {
             self.rulesControlCard
-                .overlay(alignment: .bottom) { self.hairline }
 
-            HStack(spacing: 0) {
-                Color.clear.frame(width: 24)
-                Text(self.tr("ui.rules.column.target_type"))
-                    .font(.app(size: T.FontSize.caption, weight: .medium))
-                    .foregroundStyle(nativeTertiaryLabel)
-                    .frame(width: 120, alignment: .leading)
-                    .padding(.trailing, T.space6)
-                Text(self.tr("ui.rules.column.policy"))
-                    .font(.app(size: T.FontSize.caption, weight: .medium))
-                    .foregroundStyle(nativeTertiaryLabel)
-                    .padding(.leading, T.space6)
-                    .frame(width: 90, alignment: .leading)
-                Text(self.tr("ui.rules.column.stats"))
-                    .font(.app(size: T.FontSize.caption, weight: .medium))
-                    .foregroundStyle(nativeTertiaryLabel)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .textCase(.uppercase)
-            .padding(.horizontal, T.space4)
-            .padding(.vertical, T.space6)
-            .overlay(alignment: .bottom) { self.hairline }
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: T.rowTextOffset, height: 0)
+                    Text(self.tr("ui.rules.column.target_type"))
+                        .font(.app(size: T.FontSize.caption, weight: .medium))
+                        .foregroundStyle(nativeSecondaryLabel)
+                        .frame(width: 120, alignment: .leading)
+                        .padding(.trailing, T.space6)
+                    Text(self.tr("ui.rules.column.policy"))
+                        .font(.app(size: T.FontSize.caption, weight: .medium))
+                        .foregroundStyle(nativeSecondaryLabel)
+                        .frame(width: 90, alignment: .leading)
+                    Text(self.tr("ui.rules.column.stats"))
+                        .font(.app(size: T.FontSize.caption, weight: .medium))
+                        .foregroundStyle(nativeSecondaryLabel)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.horizontal, T.space4)
+                .padding(.vertical, T.space6)
+                .overlay(alignment: .bottom) { self.hairline.padding(.horizontal, T.space4) }
 
-            if visibleRules.isEmpty {
-                self.rulesEmptyState
-            } else if self.viewModel.groupByPolicy {
-                self.groupedRulesList(groups: output.groups, providerLookup: providerLookup)
-            } else {
-                self.flatRulesList(visibleRules: visibleRules, providerLookup: providerLookup)
+                self.tabResults(
+                    isEmpty: visibleRules.isEmpty,
+                    message: self.tr(self.proxyStore.ruleItems.isEmpty ? "ui.empty.rules" : "ui.empty.rules.no_match"),
+                    symbol: "arrow.left.arrow.right")
+                {
+                    if self.viewModel.groupByPolicy {
+                        self.groupedRulesList(groups: output.groups, providerLookup: providerLookup)
+                    } else {
+                        self.flatRulesList(visibleRules: visibleRules, providerLookup: providerLookup)
+                    }
+                }
             }
         }
         .onAppear {
@@ -80,12 +66,6 @@ struct RulesTabView: TranslatingView {
         .onChange(of: self.viewModel.groupByPolicy) { _ in self.refreshData() }
     }
 
-    private var hairline: some View {
-        Rectangle()
-            .fill(nativeSeparator)
-            .frame(height: T.stroke)
-    }
-
     private func refreshData() {
         self.viewModel.updateVisibleRules(
             items: self.proxyStore.ruleItems,
@@ -93,36 +73,31 @@ struct RulesTabView: TranslatingView {
     }
 
     var rulesControlCard: some View {
-        self.tabControlCard {
-            HStack(spacing: T.space4) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: T.space4) {
-                        ForEach(RulesTypeFilter.allCases) { filter in
-                            self.ruleTypeChip(filter)
-                        }
+        self.listToolbar(
+            placeholder: self.tr("ui.placeholder.filter_rule"),
+            search: self.$viewModel.filterText,
+            counts: (self.viewModel.output.rules.count, self.proxyStore.rulesCount))
+        {
+            self.filterMenu(
+                title: self.tr(self.viewModel.typeFilter.titleKey),
+                symbol: "line.3.horizontal.decrease.circle",
+                help: self.tr("ui.rule.stats.rules"))
+            {
+                ForEach(RulesTypeFilter.allCases) { filter in
+                    let count = self.viewModel.output.typeCounts[filter] ?? 0
+                    let title = "\(self.tr(filter.titleKey))  \(count)"
+                    self.filterMenuItem(title, selected: self.viewModel.typeFilter == filter) {
+                        self.viewModel.typeFilter = filter
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                self.fractionSummaryBadge(
-                    current: self.viewModel.output.rules.count,
-                    total: self.proxyStore.rulesCount)
             }
-
-            HStack(spacing: T.space6) {
-                self.filterTextField(self.tr("ui.placeholder.filter_rule"), text: self.$viewModel.filterText)
-                self.rulesPolicyMenu
-            }
-        }
-    }
-
-    func ruleTypeChip(_ filter: RulesTypeFilter) -> some View {
-        self.filterChip(
-            title: self.tr(filter.titleKey),
-            count: self.viewModel.output.typeCounts[filter] ?? 0,
-            selected: self.viewModel.typeFilter == filter)
-        {
-            self.viewModel.typeFilter = filter
+            self.rulesPolicyMenu
+            self.rulesStatChip(
+                title: self.tr("ui.rule.stats.sets"),
+                value: "\(self.proxyStore.providerRuleCount)")
+        } actions: {
+            self.rulesGroupToggle
+            self.rulesRefreshButton
         }
     }
 
@@ -149,44 +124,29 @@ struct RulesTabView: TranslatingView {
         .help(self.tr("ui.rules.group.toggle"))
     }
 
-    var rulesEmptyState: some View {
-        let key = self.proxyStore.ruleItems.isEmpty ? "ui.empty.rules" : "ui.empty.rules.no_match"
-        return Text(self.tr(key))
-            .font(.app(size: T.FontSize.body, weight: .regular))
-            .foregroundStyle(nativeSecondaryLabel)
-            .padding(.horizontal, T.space4)
-            .padding(.vertical, T.space8)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .topLeading)
-    }
-
     func flatRulesList(visibleRules: [RuleItem], providerLookup: [String: ProviderDetail]) -> some View {
         LazyVStack(spacing: 0) {
-            ForEach(Array(visibleRules.enumerated()), id: \.offset) { index, rule in
-                self.rulesRow(rule: rule, rowKey: "\(index)", providerLookup: providerLookup)
-
-                if index < visibleRules.count - 1 {
-                    self.hairline
-                }
+            ForEach(visibleRules.indices, id: \.self) { index in
+                self.rulesRow(rule: visibleRules[index], rowKey: "\(index)", providerLookup: providerLookup)
+                    .overlay(alignment: .bottom) { self.rowSeparator }
             }
         }
     }
 
     func groupedRulesList(groups: [RuleGroup], providerLookup: [String: ProviderDetail]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(groups) { group in
                 self.policyGroupHeader(group)
-
-                self.hairline
+                    .overlay(alignment: .bottom) { self.rowSeparator }
 
                 if self.expandedPolicies.contains(group.policy) {
-                    ForEach(Array(group.rules.enumerated()), id: \.offset) { index, rule in
+                    ForEach(group.rules.indices, id: \.self) { index in
                         self.rulesRow(
-                            rule: rule,
+                            rule: group.rules[index],
                             rowKey: "\(group.policy)#\(index)",
                             providerLookup: providerLookup,
                             showsPolicy: false)
-
-                        self.hairline
+                            .overlay(alignment: .bottom) { self.rowSeparator }
                     }
                 }
             }
@@ -205,7 +165,8 @@ struct RulesTabView: TranslatingView {
                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
                     .font(.app(size: T.FontSize.caption, weight: .bold))
                     .foregroundStyle(hovered ? nativePrimaryLabel : nativeSecondaryLabel)
-                    .frame(width: 24, alignment: .leading)
+                    .frame(width: T.rowIconWidth)
+                    .padding(.trailing, T.space6)
 
                 Text(name)
                     .font(.app(size: T.FontSize.body, weight: .semibold))
@@ -239,14 +200,13 @@ struct RulesTabView: TranslatingView {
 
     func rulesStatChip(title: String, value: String) -> some View {
         HStack(spacing: T.space4) {
-            Text(title.uppercased())
+            Text(title)
                 .font(.app(size: T.FontSize.caption, weight: .semibold))
-                .foregroundStyle(nativeTertiaryLabel)
+                .foregroundStyle(nativeSecondaryLabel)
             Text(value)
                 .font(.app(size: T.FontSize.body, weight: .bold))
                 .foregroundStyle(nativePrimaryLabel)
         }
-        .padding(.horizontal, T.space6)
         .padding(.vertical, T.space2)
     }
 
@@ -281,7 +241,8 @@ struct RulesTabView: TranslatingView {
             Image(systemName: iconSpec.symbol)
                 .font(.app(size: T.FontSize.body, weight: .medium))
                 .foregroundStyle(iconSpec.color)
-                .frame(width: 24, alignment: .leading)
+                .frame(width: T.rowIconWidth)
+                .padding(.trailing, T.space6)
 
             VStack(alignment: .leading, spacing: T.space1) {
                 Text(targetText)
@@ -291,7 +252,7 @@ struct RulesTabView: TranslatingView {
                     .truncationMode(.tail)
                 Text(typeText)
                     .font(.app(size: T.FontSize.caption, weight: .regular))
-                    .foregroundStyle(nativeTertiaryLabel)
+                    .foregroundStyle(nativeSecondaryLabel)
                     .lineLimit(1)
             }
             .frame(width: showsPolicy ? 120 : 120 + 90 + T.space6, alignment: .leading)
@@ -314,20 +275,20 @@ struct RulesTabView: TranslatingView {
             }
 
             VStack(alignment: .trailing, spacing: T.space1) {
-                Text("\(stats.count)")
-                    .font(.app(size: T.FontSize.body, weight: .regular))
-                    .foregroundStyle(stats.hasProvider ? nativeSecondaryLabel : nativeTertiaryLabel)
+                Text(stats.hasProvider ? "\(stats.count)" : "—")
+                    .font(.app(size: T.FontSize.callout))
+                    .foregroundStyle(stats.hasProvider ? nativePrimaryLabel : nativeTertiaryLabel)
                 if let updatedText = stats.updatedText {
                     Text(updatedText)
                         .font(.app(size: T.FontSize.caption, weight: .regular))
-                        .foregroundStyle(nativeTertiaryLabel)
+                        .foregroundStyle(nativeSecondaryLabel)
                         .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, T.space4)
-        .frame(height: T.rowHeight)
+        .frame(height: T.rowHeight + T.space8)
         .background(nativeHoverRowBackground(hovered))
         .onHover { self.hoveredRuleKey = self.nextHovered(
             current: self.hoveredRuleKey, target: rowKey, isHovering: $0) }
@@ -341,7 +302,7 @@ struct RulesTabView: TranslatingView {
         if lower.contains("domain") || lower.contains("suffix") || lower.contains("keyword") {
             return ("network", nativeTeal.opacity(T.Opacity.solid))
         }
-        if lower.contains("ruleset") {
+        if lower.contains("ruleset") || lower.contains("rule-set") {
             return ("list.bullet.rectangle.fill", nativeWarning.opacity(T.Opacity.solid))
         }
         return ("circle.grid.2x2.fill", nativeIndigo.opacity(T.Opacity.solid))

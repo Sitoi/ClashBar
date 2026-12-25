@@ -1,15 +1,15 @@
-"ui.tab.proxy" = "Node";
+"ui.tab.proxy" = "Nodes";
 "ui.menu.quick" = "Quick Actions";
-"ui.tab.rules" = "Rule";
-"ui.tab.connections" = "Connection";
-"ui.tab.logs" = "Log";
-"ui.tab.system" = "Setting";
+"ui.tab.rules" = "Rules";
+"ui.tab.connections" = "Connections";
+"ui.tab.logs" = "Logs";
+"ui.tab.system" = "Settings";
 
-"ui.log_filter.all" = "All";
+"ui.log_filter.all" = "All levels";
 "ui.log_filter.info" = "Info";
 "ui.log_filter.warning" = "Warning";
 "ui.log_filter.error" = "Error";
-"ui.log_source.all" = "All";
+"ui.log_source.all" = "All sources";
 "ui.log_source.clashbar" = "ClashBar";
 "ui.log_source.mihomo" = "Mihomo";
 
@@ -83,13 +83,23 @@
 "ui.machine.add" = "Add Machine";
 "ui.machine.edit" = "Edit Machine";
 "ui.machine.save" = "Save";
+"ui.machine.count" = "Remote machines · %d";
+"ui.machine.empty" = "No remote machines";
+"ui.machine.empty_hint" = "Add a Mihomo controller to manage it from ClashBar.";
+"ui.machine.current" = "Current machine";
+"ui.machine.status.connected" = "Online";
+"ui.machine.status.failed" = "Unavailable";
+"ui.machine.status.checking" = "Checking";
+"ui.machine.status.unknown" = "Pending";
+"ui.machine.field.name_hint" = "Office router";
+"ui.machine.field.optional" = "Optional";
+"ui.machine.field.port_hint" = "Use a port from 1 to 65535.";
 "ui.machine.field.name" = "Name";
 "ui.machine.field.host" = "Host";
 "ui.machine.field.port" = "Port";
 "ui.machine.field.secret" = "Secret";
 "ui.machine.preview" = "Preview: %@://%@:%@";
 "ui.machine.remote_readonly" = "(Remote, read-only)";
-"ui.machine.local_label" = "Local";
 "ui.machine.remote_label" = "Remote";
 
 "ui.section.local_app_settings" = "App Settings (Local)";
@@ -125,6 +135,8 @@
 "ui.quick.ssid.usage_hint" = "After enabling, right-click a config file to bind.";
 "ui.banner.ssid_strategy.title" = "ClashBar Config Auto Switch";
 "ui.banner.copied.title" = "Terminal Proxy Command Copied";
+"ui.traffic.download" = "Download";
+"ui.traffic.upload" = "Upload";
 "ui.banner.mode.title" = "Proxy Mode";
 "ui.system_proxy.remote_target_warning" = "System proxy currently points to a remote core. Make sure the remote endpoint remains reachable.";
 
@@ -142,7 +154,7 @@
 "ui.rules.column.stats" = "Stats";
 "ui.rule.stats.rules" = "Rules";
 "ui.rule.stats.sets" = "Sets";
-"ui.rules.type.all" = "All";
+"ui.rules.type.all" = "All types";
 "ui.rules.type.domain" = "Domain";
 "ui.rules.type.ip" = "IP";
 "ui.rules.type.ruleset" = "Rule-Set";
@@ -158,26 +170,28 @@
 "ui.empty.rules" = "No rules data";
 "ui.empty.rules.no_match" = "No matching rules";
 "ui.empty.connections" = "No active connections";
+"ui.empty.connections.no_match" = "No matching connections";
 "ui.empty.logs" = "No logs";
+"ui.empty.logs.no_match" = "No matching logs";
 
-"ui.placeholder.filter_connection" = "Filter domain, IP...";
-"ui.placeholder.filter_rule" = "Filter target, type, policy...";
-"ui.placeholder.search_logs" = "Search logs...";
+"ui.placeholder.filter_connection" = "Search domain, IP…";
+"ui.placeholder.filter_rule" = "Search rules…";
+"ui.placeholder.search_logs" = "Search logs…";
 "ui.placeholder.port" = "0";
 "ui.placeholder.system_proxy_exception" = "Host, domain, CIDR, or <local>";
 
 "ui.network.filter.transport" = "Transport Filter";
-"ui.network.filter.transport.all" = "All Protocols";
+"ui.network.filter.transport.all" = "Protocols";
 "ui.network.filter.transport.tcp" = "TCP Only";
 "ui.network.filter.transport.udp" = "UDP Only";
-"ui.network.filter.transport.other" = "Other Protocols";
+"ui.network.filter.transport.other" = "Other";
 "ui.network.sort.label" = "Network Sort";
-"ui.network.sort.default" = "Default Order";
-"ui.network.sort.newest" = "Newest Connections";
-"ui.network.sort.oldest" = "Oldest Connections";
-"ui.network.sort.upload_desc" = "Upload High to Low";
-"ui.network.sort.download_desc" = "Download High to Low";
-"ui.network.sort.total_desc" = "Total Traffic High to Low";
+"ui.network.sort.default" = "Default";
+"ui.network.sort.newest" = "Newest";
+"ui.network.sort.oldest" = "Oldest";
+"ui.network.sort.upload_desc" = "Upload ↓";
+"ui.network.sort.download_desc" = "Download ↓";
+"ui.network.sort.total_desc" = "Total ↓";
 
 "ui.settings.auto_start_core" = "Auto Start Core";
 "ui.settings.launch_at_login" = "Start at Login";

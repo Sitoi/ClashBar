@@ -7,6 +7,15 @@ final class ProxyStore: ObservableObject {
         willSet { self.publishChangeIfNeeded(current: self.proxyGroups, next: newValue) }
     }
 
+    func visibleProxyGroups(hideHiddenGroups: Bool, currentMode: CoreMode) -> [ProxyGroup] {
+        self.proxyGroups.filter { group in
+            guard currentMode == .global || group.name.caseInsensitiveCompare("GLOBAL") != .orderedSame else {
+                return false
+            }
+            return !hideHiddenGroups || group.hidden != true
+        }
+    }
+
     var groupLatencyLoading: Set<String> = [] {
         willSet { self.publishChangeIfNeeded(current: self.groupLatencyLoading, next: newValue) }
     }

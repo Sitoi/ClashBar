@@ -1,5 +1,6 @@
 import Foundation
 import os
+import SwiftUI
 import Testing
 @testable import ClashBar
 
@@ -530,5 +531,150 @@ struct DashboardTests {
         #expect(model.remoteConfig == nil)
         #expect(model.ruleItems.isEmpty)
         #expect(model.logsStreamLevelFilter() != "debug")
+    }
+
+    @Test func `attached menus fit the content within compact bounds`() {
+        func measure(_ title: String, subtitle: String? = nil) -> CGSize {
+            let menu = AttachedMenuSurface {
+                AttachedPopoverMenuItem(title: title, subtitle: subtitle) {}
+            }
+            return NSHostingView(rootView: menu).fittingSize
+        }
+
+        let short = measure("Tokyo")
+        let address = measure("Tokyo", subtitle: "backup-remote-controller.production-east.example.com:9443")
+        let longest = measure(String(repeating: "Long title ", count: 20))
+        #expect(short.width == 208)
+        #expect(short.height == MenuBarLayoutTokens.proxyGroupRowHeight + 2 * MenuBarLayoutTokens.space6)
+        #expect(address.width > short.width && address.width < longest.width)
+        #expect(address.height > short.height)
+        #expect(longest.width == 560)
+        #expect(longest.height == short.height)
+    }
+
+    @Test func `offscreen nodes size the menu regardless of list order`() {
+        func measure(_ nodes: [String], types: [String: String] = [:]) -> CGSize {
+            let menu = AttachedMenuSurface {
+                FrozenPopoverNodesList(nodes: nodes, types: types, emptyText: "-") { _ in
+                    EmptyView()
+                } row: { name in
+                    AttachedPopoverMenuItem(title: name) {}
+                }
+            }
+            return NSHostingView(rootView: menu).fittingSize
+        }
+
+        let short = (1...200).map { "HK \($0)" }
+        let name = "香港 01 · 深港专线 · Streaming & Gaming"
+        let wide = measure(short + [name])
+        #expect(wide.width > measure(short).width)
+        #expect(wide == measure([name] + short))
+        #expect(wide.width < measure(short + [name], types: [name: "Shadowsocks"]).width)
+        #expect(wide.height == 480)
+    }
+
+    @Test func `machine manager grows with its rows and caps long lists`() throws {
+        let key = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let directory = WorkingDirectoryManager(homeDirectory: FileManager.default.temporaryDirectory
+            .appendingPathComponent(key))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DashboardStub.self]
+        let store = RemoteMachineStore(session: URLSession(configuration: config), defaults: defaults)
+        defer { store.stopPeriodicConnectivityChecks() }
+        let app = self.makeModel(directory: directory, store: store, defaults: defaults)
+
+        func measure(_ count: Int) -> CGSize {
+            store.machines = (0..<count).map { index in
+                RemoteMachine(name: "Server \(index)", host: String(repeating: "long.", count: 20) + "test")
+            }
+            let manager = RemoteMachineManagerView(store: store, localControllerDisplay: "localhost:9090") { _ in }
+                .environmentObject(app)
+            return NSHostingView(rootView: manager).fittingSize
+        }
+
+        let one = measure(1)
+        let full = measure(6)
+        #expect(one.width == MenuBarLayoutTokens.panelWidth)
+        #expect(full.height > one.height)
+        #expect(measure(20) == full)
+    }
+
+    @Test func `settings viewport matches the rendered rows`() throws {
+        let key = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let directory = WorkingDirectoryManager(homeDirectory: FileManager.default.temporaryDirectory
+            .appendingPathComponent(key))
+        let store = RemoteMachineStore(session: .shared, defaults: defaults)
+        let app = self.makeModel(directory: directory, store: store, defaults: defaults)
+        for layout in [
+            SettingsLayout(local: true, hasConfig: true),
+            SettingsLayout(local: false, hasConfig: true),
+            SettingsLayout(local: false, hasConfig: false),
+        ] {
+            let settings = SystemTabView(showRemoteMachineManager: .constant(false), layout: layout)
+                .environmentObject(app)
+                .environmentObject(store)
+                .frame(width: MenuBarLayoutTokens.panelWidth - 2 * MenuBarLayoutTokens.panelInset)
+            #expect(NSHostingView(rootView: settings).fittingSize.height == layout.contentHeight)
+        }
+    }
+
+    @Test func `list tabs share settings height before and after a changing proxy page`() async throws {
+        let key = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let directory = WorkingDirectoryManager(homeDirectory: FileManager.default.temporaryDirectory
+            .appendingPathComponent(key))
+        let store = RemoteMachineStore(session: .shared, defaults: defaults)
+        let app = self.makeModel(directory: directory, store: store, defaults: defaults)
+        let layout = PopoverLayoutModel(maxPanelHeight: 950)
+        app.activeMenuTab = .rules
+        let root = MenuBarRootView()
+            .environmentObject(app)
+            .environmentObject(app.proxyStore)
+            .environmentObject(app.trafficStore)
+            .environmentObject(app.logsStore)
+            .environmentObject(app.connectionsStore)
+            .environmentObject(store)
+            .environmentObject(layout)
+            .defaultAppStorage(defaults)
+        let panel = NSPanel(
+            contentRect: CGRect(x: 0, y: 0, width: MenuBarLayoutTokens.panelWidth, height: layout.resolvedPanelHeight),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        let view = NSHostingView(rootView: root)
+        panel.contentView = view
+        defer { panel.contentView = nil }
+
+        func height(_ tab: RootTab) async -> CGFloat {
+            app.activeMenuTab = tab
+            view.layoutSubtreeIfNeeded()
+            await Task.yield()
+            view.layoutSubtreeIfNeeded()
+            return layout.resolvedPanelHeight
+        }
+
+        let first = await height(.rules)
+        let settings = await height(.system)
+        #expect(first == settings)
+        let empty = await height(.proxy)
+        let rows = (0..<5).map { ProxyGroup(name: "Group \($0)", all: ["Tokyo"]) }
+        app.proxyStore.proxyGroups = [rows[0]]
+        let single = await height(.proxy)
+        app.proxyStore.proxyGroups = rows
+        let groups = await height(.proxy)
+        #expect(groups > empty)
+        #expect(groups - single == 4 * MenuBarLayoutTokens.proxyGroupRowHeight)
+        app.proxyStore.proxyProvidersDetail = try ["Provider": JSONDecoder().decode(
+            ProviderDetail.self, from: Data("{}".utf8))]
+        let providers = await height(.proxy)
+        #expect(providers > groups)
+        #expect(providers != settings)
+        for tab in [RootTab.logs, .connections, .rules] {
+            let value = await height(tab)
+            #expect(value == settings)
+        }
     }
 }

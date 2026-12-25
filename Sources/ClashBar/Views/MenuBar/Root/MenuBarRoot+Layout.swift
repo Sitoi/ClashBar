@@ -1,72 +1,38 @@
 import SwiftUI
 
+struct SettingsLayout {
+    static let rowHeight = MenuBarLayoutTokens.controlRowHeight
+    static let portSpacing = MenuBarLayoutTokens.space2
+    static let sectionSpacing = MenuBarLayoutTokens.sectionSpacing
+
+    let local: Bool
+    let hasConfig: Bool
+
+    /// The bypass editor scrolls within the default settings viewport.
+    var contentHeight: CGFloat {
+        let sections = self.hasConfig ? 4 : 1
+        let preferences = 6 + (self.local ? 2 : 0)
+        let coreSettings = self.hasConfig ? AppViewModel.EditableCoreSetting.allCases.count : 0
+        let ports = self.hasConfig ? ProxyPortKey.allCases.count : 0
+        let maintenance = self.hasConfig ? 2 : 0
+        return CGFloat(sections) * MenuBarLayoutTokens.sectionHeaderHeight
+            + CGFloat(sections - 1) * Self.sectionSpacing
+            + CGFloat(preferences + coreSettings + ports + maintenance) * Self.rowHeight
+            + CGFloat(max(0, ports - 1)) * Self.portSpacing
+    }
+}
+
 extension MenuBarRootView {
-    private var hasMeasuredFixedSections: Bool {
-        topHeaderHeight > 0 && modeAndTabSectionHeight > 0 && footerBarHeight > 0
+    var settingsLayout: SettingsLayout {
+        let local = !self.appViewModel.showsDashboard
+        return SettingsLayout(local: local, hasConfig: local || self.appViewModel.remoteConfig != nil)
     }
 
-    private var hasResolvedCurrentTabLayout: Bool {
-        self.hasMeasuredFixedSections && self.currentTabContentHeight > 0
-    }
-
-    private var fixedSectionHeight: CGFloat {
-        topHeaderHeight + modeAndTabSectionHeight + footerBarHeight
-    }
-
-    private var fallbackTabScrollAreaHeight: CGFloat {
-        max(0, popoverLayoutModel.resolvedPanelHeight - self.fixedSectionHeight)
-    }
-
-    private var availableTabScrollAreaHeight: CGFloat {
-        max(0, popoverLayoutModel.maxPanelHeight - self.fixedSectionHeight)
-    }
-
-    var tabScrollAreaHeight: CGFloat {
-        guard self.hasResolvedCurrentTabLayout else { return self.fallbackTabScrollAreaHeight }
-        return min(max(1, self.currentTabContentHeight), self.availableTabScrollAreaHeight)
-    }
-
-    var resolvedPanelHeight: CGFloat {
-        guard self.hasResolvedCurrentTabLayout else { return popoverLayoutModel.resolvedPanelHeight }
-        return max(1, min(self.fixedSectionHeight + self.tabScrollAreaHeight, popoverLayoutModel.maxPanelHeight))
-    }
-
-    enum SectionHeightTarget {
-        case header
-        case modeAndTab
-        case footer
-    }
-
-    func updateSectionHeight(_ measured: CGFloat, target: SectionHeightTarget) {
-        let normalized = max(0, measured)
-
-        switch target {
-        case .header:
-            if abs(topHeaderHeight - normalized) > 0.5 {
-                topHeaderHeight = normalized
-            }
-        case .modeAndTab:
-            if abs(modeAndTabSectionHeight - normalized) > 0.5 {
-                modeAndTabSectionHeight = normalized
-            }
-        case .footer:
-            if abs(footerBarHeight - normalized) > 0.5 {
-                footerBarHeight = normalized
-            }
-        }
-    }
-
-    func updateCurrentTabContentHeight(_ measured: CGFloat, for tab: RootTab) {
-        guard tab == self.rootViewModel.currentTab else { return }
-
-        let normalized = max(1, measured)
-        guard abs(self.currentTabContentHeight - normalized) > 0.5 else { return }
-
-        self.currentTabContentHeight = normalized
-    }
-
-    func publishPreferredPanelHeight() {
-        guard self.hasResolvedCurrentTabLayout else { return }
-        popoverLayoutModel.requestPanelHeight(max(1, self.resolvedPanelHeight.rounded(.up)))
+    var preferredPanelHeight: CGFloat? {
+        let contentHeight = self.appViewModel.activeMenuTab == .proxy
+            ? self.proxyHeight
+            : self.settingsLayout.contentHeight
+        guard self.headerHeight > 0, self.footerHeight > 0, contentHeight > 0 else { return nil }
+        return self.headerHeight + contentHeight + MenuBarLayoutTokens.space2 + self.footerHeight
     }
 }

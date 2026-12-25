@@ -24,8 +24,8 @@ enum RootTab: String, CaseIterable, Hashable {
         switch self {
         case .proxy: "square.grid.2x2.fill"
         case .rules: "arrow.left.arrow.right"
-        case .connections: "link"
-        case .logs: "doc.fill"
+        case .connections: "point.3.connected.trianglepath.dotted"
+        case .logs: "text.alignleft"
         case .system: "gearshape.fill"
         }
     }
@@ -47,188 +47,84 @@ enum LogLevelFilter: Hashable, CaseIterable {
 
 struct MenuBarRootView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
-    @EnvironmentObject var proxyStore: ProxyStore
     @EnvironmentObject var remoteMachineStore: RemoteMachineStore
     @EnvironmentObject var popoverLayoutModel: PopoverLayoutModel
-    @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
-    @StateObject var rootViewModel = ProxyGroupsViewModel()
     @Namespace var segmentedSelectionNamespace
 
-    @State var switchingMode: CoreMode?
     @State var isSwitchingMachine = false
     @State var showRemoteMachineManager = false
-    @State var hoveredMode: CoreMode?
     @State var hoveredTab: RootTab?
-    @State var topHeaderHeight: CGFloat = 0
-    @State var modeAndTabSectionHeight: CGFloat = 0
-    @State var footerBarHeight: CGFloat = 0
-    @State var currentTabContentHeight: CGFloat = 0
-    @AppStorage("clashbar.proxy.group.hide_hidden") var hideHiddenProxyGroups: Bool = true
-    @AppStorage("clashbar.proxy.group.sort_nodes_by_latency") var sortGroupNodesByLatency: Bool =
-        false
-
-    var contentWidth: CGFloat {
-        T.panelWidth - (T.space8 * 2)
-    }
-
-    func setCurrentTabWithoutAnimation(_ tab: RootTab) {
-        guard self.rootViewModel.currentTab != tab else { return }
-
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            self.rootViewModel.syncCurrentTab(tab)
-        }
-    }
+    @State var hoveredMode: CoreMode?
+    @State var headerHeight: CGFloat = 0
+    @State var footerHeight: CGFloat = 0
+    @State var proxyHeight: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
-            self.panelContent
-            Spacer(minLength: 0)
+            VStack(spacing: 0) {
+                MenuBarHeaderView(
+                    showRemoteMachineManager: self.$showRemoteMachineManager,
+                    isSwitchingMachine: self.$isSwitchingMachine)
+                self.tabSection
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .reportHeight { self.headerHeight = $0 }
+
+            self.tabContent
+                .id(self.appViewModel.activeMenuTab)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.top, T.space2)
+                .disabled(self.appViewModel.isPerformingRemoteCoreAction)
+
+            self.footerBar
+                .fixedSize(horizontal: false, vertical: true)
+                .reportHeight { self.footerHeight = $0 }
         }
-        .frame(width: T.panelWidth, alignment: .topLeading)
-    }
-
-    private var panelSections: some View {
-        VStack(spacing: 0) {
-            MenuBarHeaderView(
-                showRemoteMachineManager: self.$showRemoteMachineManager,
-                isSwitchingMachine: self.$isSwitchingMachine)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .reportHeight { updateSectionHeight($0, target: .header) }
-
-            modeAndTabSection
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .reportHeight { updateSectionHeight($0, target: .modeAndTab) }
-
-            ScrollView(.vertical) {
-                self.measuredTabContent(for: self.rootViewModel.currentTab)
-                    .disabled(self.appViewModel.isPerformingRemoteCoreAction)
-            }
-            .scrollIndicators(.hidden)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .frame(height: tabScrollAreaHeight, alignment: .top)
-
-            footerBar
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .reportHeight { updateSectionHeight($0, target: .footer) }
+        .padding(.horizontal, T.panelInset)
+        .frame(width: T.panelWidth, height: self.popoverLayoutModel.resolvedPanelHeight, alignment: .top)
+        .background(self.panelBackground)
+        .clipShape(.rect(cornerRadius: T.panelCornerRadius, style: .continuous))
+        .onChange(of: self.preferredPanelHeight) { height in
+            if let height { self.popoverLayoutModel.requestPanelHeight(height) }
         }
-    }
-
-    private var styledPanelContent: some View {
-        self.panelSections
-            .frame(width: self.contentWidth, alignment: .topLeading)
-            .padding(.horizontal, T.space8)
-            .frame(
-                width: T.panelWidth,
-                height: resolvedPanelHeight,
-                alignment: .topLeading)
-            .background(self.panelBackground)
-            .clipShape(
-                RoundedRectangle(
-                    cornerRadius: T.panelCornerRadius, style: .continuous))
-    }
-
-    var panelContent: some View {
-        self.styledPanelContent
-            .onAppear {
-                self.setCurrentTabWithoutAnimation(self.appViewModel.activeMenuTab)
-                self.appViewModel.setActiveMenuTab(self.rootViewModel.currentTab)
-                self.refreshDerivedData(for: self.rootViewModel.currentTab)
-                self.rootViewModel.updateFilteredProxyGroups(
-                    from: self.proxyStore.proxyGroups,
-                    hideHiddenGroups: self.hideHiddenProxyGroups,
-                    currentMode: self.appViewModel.currentMode)
-                publishPreferredPanelHeight()
+        .task(id: self.appViewModel.activeMenuTab) {
+            if self.appViewModel.activeMenuTab == .proxy, !self.appViewModel.showsDashboard {
+                await self.appViewModel.refreshSystemProxyHelperRuntimeSnapshot()
             }
-            .onChange(of: self.rootViewModel.currentTab) { tab in
-                self.currentTabContentHeight = 0
-                self.appViewModel.setActiveMenuTab(tab)
-                self.refreshDerivedData(for: tab)
-            }
-            .onChange(of: self.appViewModel.activeMenuTab) { tab in
-                guard self.rootViewModel.currentTab != tab else { return }
-                self.setCurrentTabWithoutAnimation(tab)
-                self.currentTabContentHeight = 0
-                self.refreshDerivedData(for: tab)
-            }
-            .onChange(of: resolvedPanelHeight) { _ in
-                publishPreferredPanelHeight()
-            }
-            .onChange(of: self.popoverLayoutModel.maxPanelHeight) { _ in
-                publishPreferredPanelHeight()
-            }
-            .onChange(of: self.proxyStore.proxyGroups) { newGroups in
-                self.rootViewModel.updateFilteredProxyGroups(
-                    from: newGroups,
-                    hideHiddenGroups: self.hideHiddenProxyGroups,
-                    currentMode: self.appViewModel.currentMode)
-            }
-            .onChange(of: self.hideHiddenProxyGroups) { newValue in
-                self.rootViewModel.updateFilteredProxyGroups(
-                    from: self.proxyStore.proxyGroups,
-                    hideHiddenGroups: newValue,
-                    currentMode: self.appViewModel.currentMode)
-            }
-            .onChange(of: self.appViewModel.currentMode) { newMode in
-                self.rootViewModel.updateFilteredProxyGroups(
-                    from: self.proxyStore.proxyGroups,
-                    hideHiddenGroups: self.hideHiddenProxyGroups,
-                    currentMode: newMode)
-            }
+        }
     }
 
     @ViewBuilder
-    func tabBody(for tab: RootTab) -> some View {
-        switch tab {
+    private var tabContent: some View {
+        switch self.appViewModel.activeMenuTab {
         case .proxy:
-            if self.appViewModel.needsRemoteMachine {
-                self.dashboardSetup
-            } else {
-                ProxyTabView(rootViewModel: self.rootViewModel)
+            ScrollView {
+                Group {
+                    if self.appViewModel.needsRemoteMachine {
+                        self.dashboardSetup
+                    } else {
+                        ProxyTabView()
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
+                .reportHeight { self.proxyHeight = $0 }
             }
+            .scrollIndicators(.hidden)
+            .onDisappear { self.proxyHeight = 0 }
+        case .system:
+            ScrollView {
+                SystemTabView(showRemoteMachineManager: self.$showRemoteMachineManager, layout: self.settingsLayout)
+            }
+            .scrollIndicators(.hidden)
         case .rules:
             RulesTabView()
         case .connections:
             ConnectionsTabView()
         case .logs:
             LogsTabView()
-        case .system:
-            SystemTabView(showRemoteMachineManager: self.$showRemoteMachineManager)
-        }
-    }
-
-    func tabUsesDynamicHeight(_ tab: RootTab) -> Bool {
-        switch tab {
-        case .proxy, .system:
-            true
-        case .rules, .connections, .logs:
-            false
-        }
-    }
-
-    @ViewBuilder
-    func measuredTabContent(for tab: RootTab) -> some View {
-        let content = self.tabContent(for: tab)
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-        if self.tabUsesDynamicHeight(tab) {
-            content.reportHeight { updateCurrentTabContentHeight($0, for: tab) }
-        } else {
-            content
-        }
-    }
-
-    @ViewBuilder
-    func tabContent(for tab: RootTab) -> some View {
-        let content = self.tabBody(for: tab)
-            .padding(.top, T.space2)
-
-        if self.tabUsesDynamicHeight(tab) {
-            content.fixedSize(horizontal: false, vertical: true)
-        } else {
-            content
         }
     }
 
@@ -237,6 +133,9 @@ struct MenuBarRootView: TranslatingView {
             cornerRadius: T.panelCornerRadius,
             fallbackStyle: .material(.regularMaterial),
             stroke: nativeSeparator)
+            .overlay(alignment: .topLeading) {
+                self.panelTint
+            }
             .shadow(
                 color: self.nativeShadow.opacity(
                     T.Shadow.standard.opacity),
@@ -267,15 +166,5 @@ struct MenuBarRootView: TranslatingView {
         }
         .frame(maxWidth: .infinity)
         .padding()
-    }
-
-    func refreshDerivedData(for tab: RootTab) {
-        guard !self.appViewModel.showsDashboard else { return }
-        switch tab {
-        case .proxy:
-            Task { await self.appViewModel.refreshSystemProxyHelperRuntimeSnapshot() }
-        case .system, .rules, .connections, .logs:
-            break
-        }
     }
 }

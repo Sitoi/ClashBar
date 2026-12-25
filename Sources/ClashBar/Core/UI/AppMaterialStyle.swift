@@ -6,6 +6,7 @@ enum AppSurfaceFallbackStyle {
 }
 
 struct AppMaterialSurface: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let cornerRadius: CGFloat
     let fallbackStyle: AppSurfaceFallbackStyle
     let stroke: Color
@@ -17,7 +18,11 @@ struct AppMaterialSurface: View {
         Group {
             switch self.fallbackStyle {
             case let .material(material):
-                shape.fill(material)
+                if self.reduceTransparency {
+                    shape.fill(Color(nsColor: .windowBackgroundColor))
+                } else {
+                    shape.fill(material)
+                }
             case let .color(color):
                 shape.fill(color)
             }

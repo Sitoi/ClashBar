@@ -3,38 +3,17 @@ import SwiftUI
 // swiftlint:disable:next type_name
 private typealias T = MenuBarLayoutTokens
 
-struct SeparatedForEach<Element: Equatable, ID: Hashable, RowContent: View>: View {
-    private struct Item: Identifiable {
-        let id: ID
-        let element: Element
-        let isLast: Bool
-    }
-
-    private let items: [Item]
-    private let separator: Color
-    private let content: (Element) -> RowContent
-
-    init<Data: RandomAccessCollection>(
-        data: Data,
-        id idPath: KeyPath<Element, ID>,
-        separator: Color,
-        @ViewBuilder content: @escaping (Element) -> RowContent) where Data.Element == Element
-    {
-        let array = Array(data)
-        self.items = array.enumerated().map { index, el in
-            Item(id: el[keyPath: idPath], element: el, isLast: index == array.count - 1)
-        }
-        self.separator = separator
-        self.content = content
-    }
+struct SeparatedForEach<Element: Identifiable, RowContent: View>: View {
+    let data: [Element]
+    @ViewBuilder let content: (Element) -> RowContent
 
     var body: some View {
-        ForEach(self.items) { item in
-            self.content(item.element)
-            if !item.isLast {
-                Rectangle()
-                    .fill(self.separator)
-                    .frame(height: T.stroke)
+        ForEach(self.data) { item in
+            VStack(spacing: 0) {
+                self.content(item)
+                if item.id != self.data.last?.id {
+                    self.rowSeparator
+                }
             }
         }
     }
@@ -54,29 +33,23 @@ extension MenuBarRootView {
         let mihomoRepositoryURL = URL(string: "https://github.com/MetaCubeX/mihomo")
         let mihomoSymbol = "cpu"
 
-        return VStack(spacing: 0) {
+        return HStack(spacing: T.space6) {
             HStack(spacing: T.space6) {
-                HStack(spacing: T.space6) {
-                    self.footerInfo(
-                        tr("ui.footer.core_mihomo", self.footerMihomoVersionText),
-                        url: mihomoRepositoryURL,
-                        iconSystemName: mihomoSymbol)
+                self.footerInfo(
+                    tr("ui.footer.core_mihomo", self.footerMihomoVersionText),
+                    url: mihomoRepositoryURL,
+                    iconSystemName: mihomoSymbol)
 
-                    if !self.appViewModel.showsDashboard { self.footerCoreUpgradeControl }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .layoutPriority(1)
-
-                self.footerVersionInfo
-                    .fixedSize(horizontal: true, vertical: false)
+                if !self.appViewModel.showsDashboard { self.footerCoreUpgradeControl }
             }
-            .menuRowPadding(vertical: T.space2)
-            .background(self.footerSurfaceBackground)
-        }
-    }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
 
-    var footerSurfaceBackground: some View {
-        self.nativeControlSurface()
+            self.footerVersionInfo
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .menuRowPadding(vertical: T.space6)
+        .overlay(alignment: .top) { self.hairline.padding(.horizontal, T.space4) }
     }
 
     var footerMihomoVersionText: String {
@@ -98,9 +71,10 @@ extension MenuBarRootView {
     }
 
     func footerInfoLabel(_ text: String, iconSystemName: String?) -> some View {
-        HStack(spacing: T.space4) {
+        HStack(spacing: T.space6) {
             if let iconSystemName {
                 Image(systemName: iconSystemName)
+                    .frame(width: T.rowIconWidth)
                     .font(.app(size: T.FontSize.caption, weight: .semibold))
                     .foregroundStyle(self.nativeSecondaryLabel)
             }
@@ -252,12 +226,62 @@ extension MenuBarRootView {
                 .minimumScaleFactor(T.minimumScale)
         }
         .foregroundStyle(tint)
-        .padding(.horizontal, T.space6)
         .padding(.vertical, T.space2)
     }
 }
 
 extension TranslatingView {
+    func machineStatusLabel(_ status: MachineConnectionStatus) -> some View {
+        let title: String
+        let detail: String
+        switch status {
+        case .unknown:
+            title = self.tr("ui.machine.status.unknown")
+            detail = title
+        case .checking:
+            title = self.tr("ui.machine.status.checking")
+            detail = title
+        case let .connected(version):
+            title = self.tr("ui.machine.status.connected")
+            detail = version
+        case let .failed(reason):
+            title = self.tr("ui.machine.status.failed")
+            detail = reason
+        }
+
+        return HStack(spacing: T.space4) {
+            Circle()
+                .fill(self.machineStatusTint(status))
+                .frame(width: T.space6, height: T.space6)
+            ZStack(alignment: .trailing) {
+                Text(self.tr("ui.machine.status.failed")).hidden()
+                Text(title)
+            }
+            .font(.app(size: T.FontSize.caption, weight: .medium))
+            .foregroundStyle(self.nativeSecondaryLabel)
+        }
+        .fixedSize()
+        .help(detail)
+    }
+
+    var coreLogLevelMenu: some View {
+        let selection = Binding(
+            get: { self.appViewModel.stringValue(for: .logLevel).lowercased() },
+            set: { level in
+                Task { await self.appViewModel.applyEditableCoreSetting(.logLevel, to: level) }
+            })
+
+        return Picker(self.tr("ui.settings.log_level"), selection: selection) {
+            ForEach(ConfigLogLevel.allCases) { level in
+                Text(level.rawValue).tag(level.rawValue)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .controlSize(.small)
+        .help(self.tr("ui.settings.log_level"))
+    }
+
     var statusColor: Color {
         switch appViewModel.runtimeVisualStatus {
         case .runningHealthy: self.nativePositive.opacity(T.Opacity.solid)
@@ -270,9 +294,27 @@ extension TranslatingView {
 }
 
 extension View {
+    @ViewBuilder
+    func fillControlWidth() -> some View {
+        if #available(macOS 26, *) {
+            self.buttonSizing(.flexible)
+        } else {
+            self
+        }
+    }
+
     var isDarkAppearance: Bool {
         // swiftlint:disable:next implicit_return
         NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+
+    var panelTint: some View {
+        RadialGradient(
+            colors: [self.nativeInfo.opacity(0.12), .clear],
+            center: .topLeading,
+            startRadius: 0,
+            endRadius: T.panelWidth)
+            .allowsHitTesting(false)
     }
 
     var nativeAccent: Color {
@@ -312,7 +354,7 @@ extension View {
     }
 
     var nativeBadgeFill: Color {
-        Color(nsColor: .quaternaryLabelColor).opacity(T.Opacity.tint)
+        Color.primary.opacity(0.06)
     }
 
     var nativeSelectedMenuText: Color {
@@ -352,44 +394,11 @@ extension View {
         cornerRadius: CGFloat = T.cornerRadius) -> some View
     {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(hovered ? self.nativeHoverFill : .clear)
+            .fill(hovered ? self.nativeAccent.opacity(T.Opacity.selection) : .clear)
     }
 
     func nativeBadgeCapsule() -> some View {
         Capsule(style: .continuous).fill(self.nativeBadgeFill)
-    }
-
-    func filterChip(
-        title: String,
-        count: Int? = nil,
-        selected: Bool,
-        action: @escaping () -> Void) -> some View
-    {
-        Button(action: action) {
-            HStack(spacing: T.space2) {
-                Text(title)
-                    .font(.app(size: T.FontSize.caption, weight: .medium))
-                if let count {
-                    Text("\(count)")
-                        .font(.app(size: T.FontSize.caption, weight: selected ? .bold : .medium))
-                        .foregroundStyle(selected ? Color.white.opacity(0.75) : self.nativeTertiaryLabel)
-                }
-            }
-            .foregroundStyle(selected ? Color.white : self.nativeSecondaryLabel)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, T.space6)
-            .padding(.vertical, T.space2)
-            .background {
-                if selected {
-                    Capsule(style: .continuous).fill(self.nativeInfo.opacity(T.Opacity.solid))
-                } else {
-                    self.nativeBadgeCapsule()
-                }
-            }
-            .contentShape(Capsule(style: .continuous))
-        }
-        .buttonStyle(.plain)
     }
 
     func nativeRowFill(active: Bool, hovered: Bool) -> Color {
@@ -397,14 +406,15 @@ extension View {
             return self.nativeAccent.opacity(T.Opacity.selection)
         }
         if hovered {
-            return self.nativeHoverFill
+            return self.nativePrimaryLabel.opacity(0.05)
         }
-        return self.nativeControlFill
+        return .clear
     }
 
     func nativeActionBackground(hovered: Bool, destructive: Bool = false) -> Color {
         guard hovered else { return .clear }
-        return destructive ? self.nativeCritical.opacity(T.Opacity.tint) : self.nativeHoverFill
+        return destructive ? self.nativeCritical.opacity(T.Opacity.tint) : self.nativeAccent
+            .opacity(T.Opacity.selection)
     }
 
     func nativeActionForeground(hovered: Bool, destructive: Bool = false) -> Color {
@@ -414,29 +424,154 @@ extension View {
         return hovered ? self.nativePrimaryLabel : self.nativeSecondaryLabel
     }
 
-    func nativeControlSurface(cornerRadius: CGFloat = T.cornerRadius) -> some View {
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(self.nativeControlFill.opacity(self.isDarkAppearance ? 0.54 : 0.38))
-            .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(
-                        self.nativeControlBorder.opacity(self.isDarkAppearance ? 0.40 : 0.12),
-                        lineWidth: T.stroke)
-            }
-    }
-
-    func tabControlCard(@ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: T.space4) {
-            content()
+    func controlRowLabel(symbol: String, title: String, tint: Color? = nil) -> some View {
+        HStack(spacing: T.space6) {
+            Image(systemName: symbol)
+                .font(.app(size: T.FontSize.callout, weight: .medium))
+                .foregroundStyle(tint ?? self.nativeSecondaryLabel)
+                .frame(width: T.rowIconWidth, alignment: .center)
+            Text(title)
+                .font(.app(size: T.FontSize.body))
+                .foregroundStyle(self.nativePrimaryLabel)
+                .lineLimit(1)
+                .truncationMode(.tail)
         }
-        .menuRowPadding(vertical: T.space4)
     }
 
-    func filterTextField(_ placeholder: String, text: Binding<String>) -> some View {
-        TextField(placeholder, text: text)
-            .textFieldStyle(.roundedBorder)
-            .font(.app(size: T.FontSize.body, weight: .regular))
-            .foregroundStyle(self.nativePrimaryLabel)
+    func menuSectionHeader(
+        _ title: String,
+        symbol: String,
+        tint: Color = .blue,
+        count: String? = nil,
+        @ViewBuilder trailing: () -> some View = { EmptyView() }) -> some View
+    {
+        self.menuSectionHeader(
+            title,
+            count: count,
+            leading: {
+                Image(systemName: symbol)
+                    .font(.app(size: T.FontSize.body, weight: .semibold))
+                    .foregroundStyle(tint)
+            },
+            trailing: trailing)
+    }
+
+    func menuSectionHeader(
+        _ title: String,
+        count: String?,
+        @ViewBuilder leading: () -> some View,
+        @ViewBuilder trailing: () -> some View) -> some View
+    {
+        HStack(spacing: T.space6) {
+            leading().frame(width: T.rowIconWidth, height: T.rowIconWidth)
+
+            Text(title)
+                .font(.system(size: T.FontSize.body, weight: .semibold))
+                .foregroundStyle(self.nativePrimaryLabel)
+                .lineLimit(1)
+
+            if let count {
+                Text(count)
+                    .font(.app(size: T.FontSize.caption, weight: .bold))
+                    .foregroundStyle(self.nativeSecondaryLabel)
+            }
+
+            Spacer(minLength: 0)
+            trailing()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: T.sectionHeaderHeight)
+        .padding(.horizontal, T.space4)
+    }
+
+    var rowSeparator: some View {
+        self.hairline
+            .opacity(0.45)
+            .padding(.leading, T.rowTextOffset)
+            .padding(.horizontal, T.space4)
+    }
+
+    var hairline: some View {
+        Rectangle().fill(self.nativeSeparator).frame(height: T.stroke)
+    }
+
+    @ViewBuilder
+    func tabResults(
+        isEmpty: Bool,
+        message: String,
+        symbol: String,
+        @ViewBuilder content: () -> some View) -> some View
+    {
+        if isEmpty {
+            VStack(spacing: T.space8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 24, weight: .light))
+                    .accessibilityHidden(true)
+                Text(message)
+                    .font(.app(size: T.FontSize.body))
+                    .multilineTextAlignment(.center)
+            }
+            .foregroundStyle(self.nativeSecondaryLabel)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView { content() }
+                .scrollIndicators(.hidden)
+        }
+    }
+
+    func listToolbar(
+        placeholder: String,
+        search: Binding<String>,
+        counts: (current: Int, total: Int),
+        @ViewBuilder filters: () -> some View,
+        @ViewBuilder actions: () -> some View) -> some View
+    {
+        VStack(spacing: T.space6) {
+            HStack(spacing: T.space8) {
+                MenuSearchField(placeholder: placeholder, text: search)
+                    .frame(height: T.controlRowHeight)
+                self.fractionSummaryBadge(current: counts.current, total: counts.total)
+                    .frame(width: 72, alignment: .trailing)
+            }
+            HStack(spacing: T.space6) {
+                HStack(spacing: T.space6) { filters() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                actions()
+            }
+            .frame(height: T.controlRowHeight)
+        }
+        .menuRowPadding(vertical: T.space2)
+    }
+
+    func filterMenu(
+        title: String,
+        symbol: String,
+        help: String,
+        @ViewBuilder content: () -> some View) -> some View
+    {
+        Menu {
+            content()
+        } label: {
+            Label(title, systemImage: symbol)
+                .font(.app(size: T.FontSize.caption, weight: .medium))
+                .lineLimit(1)
+        }
+        .appBorderedButtonStyle()
+        .controlSize(.small)
+        .fillControlWidth()
+        .frame(width: 112)
+        .help(title == help ? title : "\(help) · \(title)")
+    }
+
+    func filterMenuItem(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if selected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     func emptyCard(_ text: String) -> some View {
@@ -459,9 +594,9 @@ extension View {
                 .font(.app(size: T.FontSize.caption, weight: .medium))
                 .foregroundStyle(self.nativeSecondaryLabel)
         }
-        .padding(.horizontal, T.space6)
-        .padding(.vertical, T.space2)
-        .background(self.nativeBadgeCapsule())
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .help("\(current) / \(total)")
     }
 
     func compactAsyncIconButton(
@@ -471,7 +606,7 @@ extension View {
         baseTint: Color? = nil,
         role: ButtonRole? = nil,
         isLoading: Bool = false,
-        size: CGFloat = 20,
+        size: CGFloat = T.rowIconWidth,
         fontSize: CGFloat = T.FontSize.body,
         hierarchicalSymbol: Bool = false,
         action: @escaping () async -> Void) -> some View
@@ -487,6 +622,7 @@ extension View {
             hierarchicalSymbol: hierarchicalSymbol,
             action: action)
             .accessibilityLabel(label)
+            .help(label)
     }
 
     func compactTopIcon(
@@ -518,26 +654,17 @@ extension View {
     func compactSelectionMenu(
         _ configuration: CompactSelectionMenuConfiguration<some Hashable & Identifiable>) -> some View
     {
-        Menu {
+        self.filterMenu(
+            title: configuration.optionTitle(configuration.selection),
+            symbol: configuration.symbol,
+            help: configuration.helpText)
+        {
             ForEach(configuration.options) { option in
-                Button {
+                self.filterMenuItem(configuration.optionTitle(option), selected: configuration.selection == option) {
                     configuration.onSelect(option)
-                } label: {
-                    if configuration.selection == option {
-                        Label(configuration.optionTitle(option), systemImage: "checkmark")
-                    } else {
-                        Text(configuration.optionTitle(option))
-                    }
                 }
             }
-        } label: {
-            Label(configuration.optionTitle(configuration.selection), systemImage: configuration.symbol)
-                .font(.app(size: T.FontSize.caption, weight: .medium))
-                .lineLimit(1)
         }
-        .appBorderedButtonStyle()
-        .controlSize(.small)
-        .help(configuration.helpText)
     }
 
     func compareLatency(lhs: Int?, rhs: Int?, ascending: Bool) -> ComparisonResult {
@@ -586,6 +713,45 @@ extension View {
     }
 }
 
+private struct MenuSearchField: NSViewRepresentable {
+    let placeholder: String
+    @Binding var text: String
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: self.$text)
+    }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.sendsSearchStringImmediately = true
+        field.target = context.coordinator
+        field.action = #selector(Coordinator.search(_:))
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        context.coordinator.text = self.$text
+        field.placeholderString = self.placeholder
+        field.setAccessibilityLabel(self.placeholder)
+        field.isEnabled = context.environment.isEnabled
+        if field.stringValue != self.text { field.stringValue = self.text }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var text: Binding<String>
+
+        init(text: Binding<String>) {
+            self.text = text
+        }
+
+        @objc func search(_ sender: NSSearchField) {
+            self.text.wrappedValue = sender.stringValue
+        }
+    }
+}
+
 struct CompactAsyncIconButton: View {
     let symbol: String
     let tint: Color
@@ -610,14 +776,15 @@ struct CompactAsyncIconButton: View {
                     .symbolRenderingMode(self.hierarchicalSymbol ? .hierarchical : .monochrome)
                     .opacity(self.isLoading ? 0 : 1)
 
-                ProgressView()
-                    .controlSize(.mini)
-                    .opacity(self.isLoading ? 1 : 0)
+                if self.isLoading {
+                    ProgressView().controlSize(.mini)
+                }
             }
             .frame(width: self.size, height: self.size)
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+        .background(self.nativeHoverRowBackground(self.hovered && !self.isLoading))
         .disabled(self.isLoading)
         .onHover { self.hovered = $0 }
     }

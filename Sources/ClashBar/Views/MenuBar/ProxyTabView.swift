@@ -20,7 +20,6 @@ struct ProxyTabView: TranslatingView {
         let isCurrentSSIDBound: Bool
         let showsPermissionAction: Bool
         let remoteSubscriptionURL: String?
-        let itemHelpText: String?
         let ssidBadgeText: String?
         let ssidBadgeHelpText: String?
 
@@ -39,7 +38,6 @@ struct ProxyTabView: TranslatingView {
 
     @EnvironmentObject var appViewModel: AppViewModel
     @EnvironmentObject var proxyStore: ProxyStore
-    @ObservedObject var rootViewModel: ProxyGroupsViewModel
 
     @AppStorage("clashbar.proxy.group.sort_nodes_by_latency") var sortGroupNodesByLatency: Bool = false
     @AppStorage("clashbar.proxy.group.show_latency_history") var showLatencyHistory: Bool = false
@@ -84,18 +82,7 @@ struct ProxyTabView: TranslatingView {
     }
 
     var quickRowTrailingColumnWidth: CGFloat {
-        let contentWidth = T.panelWidth - (T.space8 * 2)
-        return min(170, max(126, contentWidth * 0.44))
-    }
-
-    private func configMenuLeadingSymbol(for context: ConfigMenuItemContext) -> String {
-        context.isRemote ? "link" : "doc.text"
-    }
-
-    private func configMenuLeadingTint(for context: ConfigMenuItemContext) -> Color {
-        context.isRemote
-            ? self.nativePurple.opacity(T.Opacity.solid)
-            : self.nativeInfo.opacity(T.Opacity.solid)
+        min(170, max(126, T.contentWidth * 0.44))
     }
 
     private func configMenuRemoteSubtitle(state: RemoteConfigMenuState) -> String? {
@@ -124,13 +111,6 @@ struct ProxyTabView: TranslatingView {
         context.isCurrentSSIDBound
             ? self.nativePositive.opacity(T.Opacity.solid)
             : self.nativeInfo.opacity(T.Opacity.solid)
-    }
-
-    private func configMenuItemHelpText(ssidHelpText: String?, remoteSubtitle: String?) -> String? {
-        let parts = [ssidHelpText, remoteSubtitle]
-            .compactMap { $0?.trimmedNonEmpty }
-        guard !parts.isEmpty else { return nil }
-        return parts.joined(separator: "\n")
     }
 
     private func makeConfigMenuItemContext(for name: String) -> ConfigMenuItemContext {
@@ -163,9 +143,6 @@ struct ProxyTabView: TranslatingView {
             isCurrentSSIDBound: isCurrentSSIDBound,
             showsPermissionAction: showsPermissionAction,
             remoteSubscriptionURL: remoteSubscription?.urlString.trimmedNonEmpty,
-            itemHelpText: self.configMenuItemHelpText(
-                ssidHelpText: ssidBadgeHelpText,
-                remoteSubtitle: remoteSubtitle),
             ssidBadgeText: self.configMenuSSIDBadgeText(for: boundSSIDs),
             ssidBadgeHelpText: ssidBadgeHelpText)
     }
@@ -176,90 +153,101 @@ struct ProxyTabView: TranslatingView {
             : self.appViewModel.ssidStrategyAuthorizationStatusText()
     }
 
-    private func ssidStrategyMenuUsageHint() -> String {
-        self.tr("ui.quick.ssid.usage_hint")
-    }
-
     private func configMenuItemContexts() -> [ConfigMenuItemContext] {
         self.appViewModel.availableConfigFileNames
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             .map { self.makeConfigMenuItemContext(for: $0) }
     }
 
-    private func configMenuSectionHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.app(size: T.FontSize.caption, weight: .bold))
-            .foregroundStyle(self.nativeTertiaryLabel)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, T.space6)
-            .padding(.top, T.space2)
-            .padding(.bottom, T.space1)
-            .textCase(.uppercase)
+    private func configMenuRefresh(_ context: ConfigMenuItemContext) -> some View {
+        let phase = context.remoteState.phase
+        let label: String = switch phase {
+        case .idle:
+            [self.tr("ui.action.refresh"), context.remoteSubtitle]
+                .compactMap { $0?.trimmedNonEmpty }
+                .joined(separator: "\n")
+        case .refreshing: self.tr("ui.quick.remote.refreshing")
+        case .failed: self.tr("ui.quick.remote.refresh_failed")
+        }
+
+        return self.compactAsyncIconButton(
+            symbol: "arrow.clockwise",
+            label: label,
+            tint: phase == .failed ? self.nativeCritical : self.nativeAccent,
+            baseTint: phase == .failed ? self.nativeCritical : self.nativeSecondaryLabel,
+            isLoading: phase == .refreshing,
+            fontSize: T.FontSize.caption)
+        {
+            await self.appViewModel.refreshRemoteConfigFile(named: context.name)
+        }
     }
 
     private func configMenuItem(for context: ConfigMenuItemContext, dismiss: @escaping () -> Void) -> some View {
-        ConfigMenuItemView(
+        AttachedPopoverMenuItem(
             title: context.name,
-            leadingSymbol: self.configMenuLeadingSymbol(for: context),
-            leadingTint: self.configMenuLeadingTint(for: context),
+            subtitle: context.remoteSubtitle,
+            leadingSymbol: context.isRemote ? "link" : "doc.text",
             selected: context.isSelected,
-            subtitle: context.isRemote ? context.remoteSubtitle : nil,
-            itemHelpText: context.itemHelpText,
-            ssidBadgeText: context.ssidBadgeText,
-            ssidBadgeTint: self.configMenuSSIDBadgeTint(for: context),
-            ssidBadgeHelpText: context.ssidBadgeHelpText,
-            refreshPhase: context.isRemote ? context.remoteState.phase : nil,
-            refreshHelpText: [self.tr("ui.action.refresh"), context.remoteSubtitle]
-                .compactMap { $0?.trimmedNonEmpty }
-                .joined(separator: "\n"),
-            refreshingAccessibilityLabel: self.tr("ui.quick.remote.refreshing"),
-            refreshFailedHelpText: self.tr("ui.quick.remote.refresh_failed"))
-        {
-            dismiss()
-            Task { await self.appViewModel.selectConfigFile(named: context.name) }
-        } onRefresh: {
-            Task { await self.appViewModel.refreshRemoteConfigFile(named: context.name) }
-        }
-        .contextMenu {
-            if let currentSSID = context.currentSSID {
-                Button(
-                    context.isCurrentSSIDBound
-                        ? self.tr("ui.quick.ssid.unbind_current_named", currentSSID)
-                        : self.tr("ui.quick.ssid.bind_current_named", currentSSID))
-                {
-                    self.appViewModel.toggleCurrentSSIDBinding(for: context.name)
+            status: {
+                if let ssids = context.ssidBadgeText {
+                    HStack(spacing: T.space4) {
+                        Image(systemName: "wifi")
+                        Text(ssids).lineLimit(1).truncationMode(.middle)
+                    }
+                    .font(.app(size: T.FontSize.caption))
+                    .foregroundStyle(self.configMenuSSIDBadgeTint(for: context))
+                    .frame(maxWidth: 110, alignment: .trailing)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .help(context.ssidBadgeHelpText ?? ssids)
                 }
-            } else if context.showsPermissionAction {
-                Button(self.tr("ui.quick.ssid.request_permission")) {
-                    self.appViewModel.refreshSSIDStrategyState(requestAuthorizationIfNeeded: true)
+            },
+            control: {
+                if context.isRemote { self.configMenuRefresh(context) }
+            },
+            action: {
+                dismiss()
+                Task { await self.appViewModel.selectConfigFile(named: context.name) }
+            })
+            .contextMenu {
+                if let currentSSID = context.currentSSID {
+                    Button(
+                        context.isCurrentSSIDBound
+                            ? self.tr("ui.quick.ssid.unbind_current_named", currentSSID)
+                            : self.tr("ui.quick.ssid.bind_current_named", currentSSID))
+                    {
+                        self.appViewModel.toggleCurrentSSIDBinding(for: context.name)
+                    }
+                } else if context.showsPermissionAction {
+                    Button(self.tr("ui.quick.ssid.request_permission")) {
+                        self.appViewModel.refreshSSIDStrategyState(requestAuthorizationIfNeeded: true)
+                    }
+                }
+
+                ForEach(context.boundSSIDs, id: \.self) { ssid in
+                    Button(self.tr("ui.quick.ssid.unbind_named", ssid)) {
+                        self.appViewModel.removeSSIDStrategyBinding(ssid: ssid)
+                    }
+                }
+
+                if context.showsSSIDActions, context.showsRemoteCopyAction {
+                    Divider()
+                }
+
+                if let urlString = context.remoteSubscriptionURL {
+                    Button(self.tr("ui.action.copy_subscription_url")) {
+                        self.appViewModel.copyTextToPasteboard(urlString)
+                    }
+                }
+
+                if context.showsSSIDActions || context.showsRemoteCopyAction {
+                    Divider()
+                }
+                Button(role: .destructive) {
+                    Task { await self.appViewModel.deleteConfigFile(named: context.name) }
+                } label: {
+                    Text(self.tr("ui.action.delete"))
                 }
             }
-
-            ForEach(context.boundSSIDs, id: \.self) { ssid in
-                Button(self.tr("ui.quick.ssid.unbind_named", ssid)) {
-                    self.appViewModel.removeSSIDStrategyBinding(ssid: ssid)
-                }
-            }
-
-            if context.showsSSIDActions {
-                Divider()
-            }
-
-            if let urlString = context.remoteSubscriptionURL {
-                Button(self.tr("ui.action.copy_subscription_url")) {
-                    self.appViewModel.copyTextToPasteboard(urlString)
-                }
-            }
-
-            if context.showsSSIDActions || context.showsRemoteCopyAction {
-                Divider()
-            }
-            Button(role: .destructive) {
-                Task { await self.appViewModel.deleteConfigFile(named: context.name) }
-            } label: {
-                Text(self.tr("ui.action.delete"))
-            }
-        }
     }
 
     @ViewBuilder
@@ -269,58 +257,57 @@ struct ProxyTabView: TranslatingView {
         let remoteContexts = contexts.filter(\.isRemote)
 
         if !localContexts.isEmpty {
-            self.configMenuSectionHeader(self.tr("ui.quick.configs.local_section"))
+            self.menuSectionHeader(
+                self.tr("ui.quick.configs.local_section"),
+                symbol: "folder",
+                count: "\(localContexts.count)")
             ForEach(localContexts) { context in
                 self.configMenuItem(for: context, dismiss: dismiss)
             }
         }
 
         if !remoteContexts.isEmpty {
-            if !localContexts.isEmpty {
-                AttachedPopoverMenuDivider()
-            }
-            self.configMenuSectionHeader(self.tr("ui.quick.configs.remote_section"))
+            self.menuSectionHeader(
+                self.tr("ui.quick.configs.remote_section"),
+                symbol: "cloud",
+                count: "\(remoteContexts.count)")
+                .padding(.top, localContexts.isEmpty ? 0 : T.space4)
             ForEach(remoteContexts) { context in
                 self.configMenuItem(for: context, dismiss: dismiss)
             }
         }
-        AttachedPopoverMenuDivider()
+        if !contexts.isEmpty { AttachedPopoverMenuDivider() }
         AttachedPopoverMenuItem(
             title: self.tr("ui.quick.reload_config_list"),
-            leadingSymbol: "arrow.clockwise",
-            leadingTint: self.nativeInfo.opacity(T.Opacity.solid))
+            leadingSymbol: "arrow.clockwise")
         {
             dismiss()
             self.appViewModel.reloadConfigFileList()
         }
         AttachedPopoverMenuItem(
             title: self.tr("ui.quick.import_local_config"),
-            leadingSymbol: "square.and.arrow.down",
-            leadingTint: self.nativePositive.opacity(T.Opacity.solid))
+            leadingSymbol: "square.and.arrow.down")
         {
             dismiss()
             self.appViewModel.importLocalConfigFile()
         }
         AttachedPopoverMenuItem(
             title: self.tr("ui.quick.import_remote_config"),
-            leadingSymbol: "link.badge.plus",
-            leadingTint: self.nativePurple.opacity(T.Opacity.solid))
+            leadingSymbol: "link.badge.plus")
         {
             dismiss()
             Task { await self.appViewModel.importRemoteConfigFile() }
         }
         AttachedPopoverMenuItem(
             title: self.tr("ui.quick.update_remote_configs"),
-            leadingSymbol: "arrow.triangle.2.circlepath",
-            leadingTint: self.nativeWarning.opacity(T.Opacity.solid))
+            leadingSymbol: "arrow.triangle.2.circlepath")
         {
             dismiss()
             Task { await self.appViewModel.updateAllRemoteConfigFiles() }
         }
         AttachedPopoverMenuItem(
             title: self.tr("ui.quick.show_in_finder"),
-            leadingSymbol: "folder",
-            leadingTint: self.nativeSecondaryLabel)
+            leadingSymbol: "folder")
         {
             dismiss()
             self.appViewModel.showSelectedConfigInFinder()
@@ -330,34 +317,27 @@ struct ProxyTabView: TranslatingView {
             title: self.appViewModel.ssidStrategyEnabled
                 ? self.tr("ui.quick.ssid.disable_auto_switch")
                 : self.tr("ui.quick.ssid.enable_auto_switch"),
-            subtitle: self.ssidStrategyMenuUsageHint(),
-            leadingSymbol: self.appViewModel.ssidStrategyEnabled ? "wifi.circle.fill" : "wifi.circle",
-            leadingTint: self.appViewModel.ssidStrategyEnabled
-                ? self.nativePositive.opacity(T.Opacity.solid)
-                : self.nativeSecondaryLabel,
-            trailingStatusText: self.ssidStrategyMenuStatusText(),
-            trailingStatusTextColor: self.appViewModel.ssidStrategyEnabled
-                ? self.nativePositive.opacity(T.Opacity.solid)
-                : self.nativeSecondaryLabel)
+            subtitle: self.ssidStrategyMenuStatusText(),
+            leadingSymbol: "wifi")
         {
             self.appViewModel.ssidStrategyEnabled.toggle()
         }
+        .help(self.tr("ui.quick.ssid.usage_hint"))
     }
 
     var proxyTabBody: some View {
-        VStack(alignment: .leading, spacing: T.space6) {
+        VStack(alignment: .leading, spacing: T.space8) {
             TrafficOverviewView()
             if self.appViewModel.isRemoteTarget {
                 self.tunModeQuickToggleRow
             } else {
                 self.proxyQuickRows
             }
-            if !self.proxyStore.sortedProxyProviderNames.isEmpty {
+            if !self.proxyStore.proxyProvidersDetail.isEmpty {
                 proxyProvidersSection
             }
             proxyGroupsSection
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     var proxyQuickRows: some View {
@@ -374,7 +354,7 @@ struct ProxyTabView: TranslatingView {
                     self.quickRowContent(
                         title: self.tr("ui.quick.switch_config"),
                         symbol: "doc.text",
-                        foreground: nativePurple)
+                        tint: .blue)
                     {
                         HStack(spacing: T.space2) {
                             Text(self.appViewModel.selectedConfigName)
@@ -383,6 +363,7 @@ struct ProxyTabView: TranslatingView {
                                 .truncationMode(.middle)
                                 .foregroundStyle(nativeSecondaryLabel)
                             Image(systemName: "chevron.right")
+                                .frame(width: T.rowIconWidth)
                                 .font(.app(size: T.FontSize.caption, weight: .medium))
                                 .foregroundStyle(nativeTertiaryLabel)
                         }
@@ -394,13 +375,11 @@ struct ProxyTabView: TranslatingView {
                 .buttonStyle(.plain)
 
             self.systemProxyQuickToggleRow
-
             self.tunModeQuickToggleRow
-
             self.quickRowContent(
                 title: self.tr("ui.quick.copy_terminal"),
                 symbol: "terminal",
-                foreground: nativeWarning,
+                tint: .secondary,
                 trailingFitsContent: true)
             {
                 HStack(spacing: T.space2) {
@@ -459,20 +438,10 @@ struct ProxyTabView: TranslatingView {
                 Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")
                     .font(.app(size: T.FontSize.caption, weight: .semibold))
                     .foregroundStyle(iconForeground)
+                    .frame(width: T.rowIconWidth)
             }
-            .padding(T.space2)
-            .background {
-                Capsule(style: .continuous)
-                    .fill(copied ? self.nativePositive.opacity(T.Opacity.tint) : self.nativeBadgeFill)
-                    .overlay {
-                        Capsule(style: .continuous)
-                            .stroke(
-                                copied
-                                    ? self.nativePositive.opacity(0.18)
-                                    : self.nativeControlBorder.opacity(0.42),
-                                lineWidth: T.stroke)
-                    }
-            }
+            .padding(.vertical, T.space2)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("\(helpTitle)\n\(helpDetail)")
@@ -489,17 +458,13 @@ struct ProxyTabView: TranslatingView {
     func quickRowContent(
         title: String,
         symbol: String,
-        foreground: Color,
+        tint: Color,
         trailingWidth: CGFloat? = nil,
         trailingFitsContent: Bool = false,
         @ViewBuilder trailing: () -> some View) -> some View
     {
         HStack(spacing: T.space6) {
-            self.quickIcon(symbol: symbol, foreground: foreground)
-            Text(title)
-                .font(.app(size: T.FontSize.body, weight: .medium))
-                .foregroundStyle(nativePrimaryLabel)
-                .lineLimit(1)
+            self.controlRowLabel(symbol: symbol, title: title, tint: tint)
                 .minimumScaleFactor(T.minimumScale)
             Spacer(minLength: 0)
             if trailingFitsContent {
@@ -512,7 +477,7 @@ struct ProxyTabView: TranslatingView {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, T.space4)
-        .padding(.vertical, T.space2)
+        .frame(height: T.controlRowHeight)
     }
 
     var systemProxyRowTitle: String {
@@ -534,7 +499,7 @@ struct ProxyTabView: TranslatingView {
             self.systemProxyCompositeIcon
             HStack(spacing: T.space2) {
                 Text(self.systemProxyRowTitle)
-                    .font(.app(size: T.FontSize.body, weight: .medium))
+                    .font(.app(size: T.FontSize.body))
                     .foregroundStyle(nativePrimaryLabel)
                     .lineLimit(1)
                     .minimumScaleFactor(T.minimumScale)
@@ -558,7 +523,7 @@ struct ProxyTabView: TranslatingView {
             }
 
             Spacer(minLength: 0)
-            Toggle("", isOn: Binding(
+            Toggle(self.systemProxyRowTitle, isOn: Binding(
                 get: { self.appViewModel.isSystemProxyEnabled },
                 set: { value in
                     Task { await self.appViewModel.toggleSystemProxy(value) }
@@ -571,7 +536,7 @@ struct ProxyTabView: TranslatingView {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, T.space4)
-        .padding(.vertical, T.space2)
+        .frame(height: T.controlRowHeight)
     }
 
     var systemProxyInlineFailureText: String? {
@@ -596,16 +561,16 @@ struct ProxyTabView: TranslatingView {
         self.quickRowContent(
             title: self.tr("ui.quick.tun_mode"),
             symbol: "shield.lefthalf.filled",
-            foreground: nativePositive,
+            tint: .indigo,
             trailingFitsContent: true)
         {
             HStack(spacing: T.space4) {
-                HStack(spacing: T.space2) {
+                HStack(spacing: T.space4) {
                     ForEach(Self.tunStackOptions, id: \.self) { option in
                         self.tunStackChip(option)
                     }
                 }
-                Toggle("", isOn: Binding(
+                Toggle(self.tr("ui.quick.tun_mode"), isOn: Binding(
                     get: { self.appViewModel.isTunEnabled },
                     set: { value in
                         Task { await self.appViewModel.toggleTunMode(value) }
@@ -627,11 +592,8 @@ struct ProxyTabView: TranslatingView {
         let hint = mipsUnsupported
             ? self.tr("app.tun.mips_requires_upgrade", AppViewModel.mipsStackMinimumCoreVersion)
             : self.tr("ui.quick.tun_stack_switch_hint")
-        let fill = active ? self.nativePositive.opacity(T.Opacity.tint) : self.nativeBadgeFill
-        let border = active
-            ? self.nativePositive.opacity(0.18)
-            : self.nativeControlBorder.opacity(0.42)
-        let foreground = active ? self.nativePositive.opacity(T.Opacity.solid) : self.nativeSecondaryLabel
+        let fill = active ? self.nativeAccent : Color.clear
+        let foreground = active ? self.nativeSelectedMenuText : self.nativeSecondaryLabel
 
         let activate = {
             guard enabled else { return }
@@ -644,27 +606,15 @@ struct ProxyTabView: TranslatingView {
             .lineLimit(1)
             .padding(.horizontal, T.space4)
             .padding(.vertical, T.space2)
-            .background {
-                Capsule(style: .continuous)
-                    .fill(fill)
-                    .overlay {
-                        Capsule(style: .continuous)
-                            .stroke(border, lineWidth: T.stroke)
-                    }
-            }
+            .background(fill, in: Capsule())
+            .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
+            .accessibilityAction { activate() }
             .contentShape(Capsule(style: .continuous))
             .opacity(enabled ? 1 : 0.5)
             .onTapGesture(count: 2, perform: activate)
             .help(hint)
             .accessibilityLabel(option)
             .accessibilityHint(hint)
-    }
-
-    func quickIcon(symbol: String, foreground: Color) -> some View {
-        Image(systemName: symbol)
-            .font(.app(size: T.FontSize.body, weight: .semibold))
-            .foregroundStyle(foreground)
-            .frame(width: 18, height: 18, alignment: .center)
     }
 
     var systemProxyCompositeIcon: some View {
@@ -676,7 +626,7 @@ struct ProxyTabView: TranslatingView {
                 tint: self.systemProxyHelperProcessTint,
                 alignment: .trailing)
         }
-        .frame(width: 18, height: 18)
+        .frame(width: T.rowIconWidth, height: T.rowIconWidth)
         .help(self.systemProxyCompositeIconHelp)
     }
 
@@ -684,10 +634,10 @@ struct ProxyTabView: TranslatingView {
         Image(systemName: "network")
             .font(.app(size: T.FontSize.body, weight: .semibold))
             .foregroundStyle(tint)
-            .frame(width: 18, height: 18)
+            .frame(width: T.rowIconWidth, height: T.rowIconWidth)
             .mask(alignment: alignment) {
                 Rectangle()
-                    .frame(width: 9)
+                    .frame(width: T.rowIconWidth / 2)
             }
     }
 
@@ -739,204 +689,5 @@ struct ProxyTabView: TranslatingView {
 
     var systemProxyCompositeIconHelp: String {
         "\(self.systemProxyHelperInstalledHelp)\n\(self.systemProxyHelperProcessHelp)"
-    }
-}
-
-private struct ConfigMenuItemView: View {
-    let title: String
-    let leadingSymbol: String?
-    let leadingTint: Color
-    let selected: Bool
-    let subtitle: String?
-    let itemHelpText: String?
-    let ssidBadgeText: String?
-    let ssidBadgeTint: Color
-    let ssidBadgeHelpText: String?
-    let refreshPhase: RemoteConfigRefreshPhase?
-    let refreshHelpText: String
-    let refreshingAccessibilityLabel: String
-    let refreshFailedHelpText: String
-    let onSelect: () -> Void
-    let onRefresh: (() -> Void)?
-
-    @State private var isHovered = false
-
-    var body: some View {
-        HStack(alignment: .center, spacing: T.space6) {
-            self.selectionButton
-
-            if let refreshPhase, let onRefresh {
-                self.refreshControl(phase: refreshPhase, onRefresh: onRefresh)
-            }
-        }
-        .padding(.horizontal, T.space6)
-        .padding(.vertical, T.space2)
-        .background(
-            RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
-                .fill(self.rowBackground))
-        .contentShape(Rectangle())
-        .onHover { self.isHovered = $0 }
-    }
-
-    private var selectionButton: some View {
-        Button(action: self.onSelect) {
-            HStack(alignment: .center, spacing: T.space6) {
-                if let leadingSymbol {
-                    Image(systemName: leadingSymbol)
-                        .font(.app(size: T.FontSize.caption, weight: .semibold))
-                        .foregroundStyle(self.leadingSymbolForeground)
-                        .frame(width: 12, alignment: .center)
-                }
-
-                VStack(alignment: .leading, spacing: T.space1) {
-                    HStack(spacing: T.space4) {
-                        Text(self.title)
-                            .font(.app(size: T.FontSize.body, weight: self.selected ? .semibold : .medium))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .foregroundStyle(self.primaryTextColor)
-                            .layoutPriority(1)
-
-                        if let ssidBadgeText {
-                            ConfigSSIDBadge(
-                                text: ssidBadgeText,
-                                tint: self.ssidBadgeTint,
-                                isHovered: self.isHovered)
-                                .help(self.ssidBadgeHelpText ?? ssidBadgeText)
-                        }
-                    }
-
-                    if let subtitle = self.subtitle?.trimmedNonEmpty {
-                        Text(subtitle)
-                            .font(.app(size: T.FontSize.caption, weight: .regular))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .monospacedDigit()
-                            .foregroundStyle(self.secondaryTextColor)
-                    }
-                }
-
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(self.itemHelpText ?? self.title)
-    }
-
-    private func refreshControl(
-        phase: RemoteConfigRefreshPhase,
-        onRefresh: @escaping () -> Void) -> some View
-    {
-        let failureTint = self.nativeCritical
-        let helpText: String
-        let tint: Color
-        let baseTint: Color
-        let isLoading = phase == .refreshing
-
-        switch phase {
-        case .idle:
-            helpText = self.refreshHelpText
-            tint = self.nativeAccent
-            baseTint = self.secondaryTextColor
-        case .refreshing:
-            helpText = self.refreshingAccessibilityLabel
-            tint = self.secondaryTextColor
-            baseTint = self.secondaryTextColor
-        case .failed:
-            helpText = self.refreshFailedHelpText
-            tint = failureTint
-            baseTint = failureTint.opacity(0.92)
-        }
-
-        return CompactAsyncIconButton(
-            symbol: "arrow.clockwise",
-            tint: tint,
-            baseTint: baseTint,
-            role: nil,
-            isLoading: isLoading,
-            size: 20,
-            fontSize: T.FontSize.body,
-            hierarchicalSymbol: false,
-            action: { onRefresh() })
-            .help(helpText)
-            .accessibilityLabel(helpText)
-    }
-
-    private var primaryTextColor: Color {
-        if self.isHovered {
-            return self.nativeSelectedMenuText
-        }
-        return self.nativePrimaryLabel
-    }
-
-    private var secondaryTextColor: Color {
-        if self.isHovered {
-            return self.nativeSelectedMenuText.opacity(0.88)
-        }
-        return self.selected ? self.nativePrimaryLabel.opacity(0.72) : self.nativeSecondaryLabel
-    }
-
-    private var leadingSymbolForeground: Color {
-        if self.isHovered {
-            return self.nativeSelectedMenuText
-        }
-        return self.leadingTint
-    }
-
-    private var rowBackground: Color {
-        if self.isHovered {
-            return self.nativeHoverFill
-        }
-        if self.selected {
-            return self.nativeHoverFill.opacity(0.34)
-        }
-        return .clear
-    }
-}
-
-private struct ConfigSSIDBadge: View {
-    let text: String
-    let tint: Color
-    let isHovered: Bool
-
-    var body: some View {
-        Text(self.text)
-            .font(.app(size: T.FontSize.caption, weight: .medium))
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .foregroundStyle(self.foreground)
-            .padding(.horizontal, T.space4)
-            .padding(.vertical, T.space1)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(self.background))
-            .overlay {
-                Capsule(style: .continuous)
-                    .stroke(self.border, lineWidth: T.stroke)
-            }
-            .frame(maxWidth: 132)
-    }
-
-    private var foreground: Color {
-        if self.isHovered {
-            return self.nativeSelectedMenuText.opacity(0.96)
-        }
-        return self.tint
-    }
-
-    private var background: Color {
-        if self.isHovered {
-            return self.nativeSelectedMenuText.opacity(0.14)
-        }
-        return self.tint.opacity(0.12)
-    }
-
-    private var border: Color {
-        if self.isHovered {
-            return self.nativeSelectedMenuText.opacity(0.18)
-        }
-        return self.tint.opacity(0.18)
     }
 }

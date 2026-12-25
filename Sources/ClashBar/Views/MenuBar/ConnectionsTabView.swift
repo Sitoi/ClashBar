@@ -15,33 +15,35 @@ struct ConnectionsTabView: TranslatingView {
 
     private enum ConnectionsLayout {
         static let topLineSpacing: CGFloat = T.space2
-        static let topMetaSpacing: CGFloat = T.space1
-        static let secondLineSpacing: CGFloat = T.space2
+        static let topMetaSpacing: CGFloat = T.space4
+        static let secondLineSpacing: CGFloat = T.space4
         static let rowLineHeight: CGFloat = 16
         static let topRuleMinWidth: CGFloat = 26
         static let topPayloadMinWidth: CGFloat = 14
-        static let rowContentWidth: CGFloat =
-            T.panelWidth
-                - (T.space8 * 2)
-                - (T.space4 * 2)
-                - T.rowLeadingIcon
-                - (T.space6 * 2)
-                - 12
+        static let rowContentWidth = T.contentWidth - T.rowTextOffset
     }
 
-    private static var textWidthCache: [String: CGFloat] = [:]
+    private static let textWidthCache: NSCache<NSString, NSNumber> = {
+        let cache = NSCache<NSString, NSNumber>()
+        cache.countLimit = 512
+        return cache
+    }()
 
     var body: some View {
         let connections = self.viewModel.visibleConnections
 
-        return VStack(alignment: .leading, spacing: T.space6) {
+        return VStack(alignment: .leading, spacing: T.space8) {
             self.connectionsControlCard
 
-            if connections.isEmpty {
-                emptyCard(self.tr("ui.empty.connections"))
-            } else {
+            self.tabResults(
+                isEmpty: connections.isEmpty,
+                message: self.tr(self.connectionsStore.connections.isEmpty
+                    ? "ui.empty.connections"
+                    : "ui.empty.connections.no_match"),
+                symbol: "link")
+            {
                 LazyVStack(spacing: 0) {
-                    SeparatedForEach(data: connections, id: \.id, separator: nativeSeparator) { conn in
+                    SeparatedForEach(data: connections) { conn in
                         self.connectionRow(conn)
                     }
                 }
@@ -89,29 +91,22 @@ struct ConnectionsTabView: TranslatingView {
     }
 
     var connectionsControlCard: some View {
-        self.tabControlCard {
-            HStack(spacing: T.space6) {
-                self.connectionsFilterMenu
-                self.connectionsSortMenu
-
-                Spacer(minLength: 0)
-
-                self.fractionSummaryBadge(
-                    current: self.viewModel.visibleConnections.count,
-                    total: self.connectionsStore.connections.count)
-
-                self.compactTopIcon(
-                    "xmark",
-                    label: self.tr("ui.action.close_all"),
-                    warning: true)
-                {
-                    await self.appViewModel.closeAllConnections()
-                }
-                .help(self.tr("ui.action.close_all"))
+        self.listToolbar(
+            placeholder: self.tr("ui.placeholder.filter_connection"),
+            search: self.$viewModel.filterText,
+            counts: (self.viewModel.visibleConnections.count, self.connectionsStore.connections.count))
+        {
+            self.connectionsFilterMenu
+            self.connectionsSortMenu
+        } actions: {
+            self.compactTopIcon(
+                "xmark",
+                label: self.tr("ui.action.close_all"),
+                warning: true)
+            {
+                await self.appViewModel.closeAllConnections()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            self.filterTextField(self.tr("ui.placeholder.filter_connection"), text: self.$viewModel.filterText)
+            .disabled(self.connectionsStore.connections.isEmpty)
         }
     }
 
@@ -151,26 +146,27 @@ struct ConnectionsTabView: TranslatingView {
             ?? parsedRule?.payload.trimmedNonEmpty
             ?? "--"
 
-        return HStack(alignment: .center, spacing: T.space6) {
+        return HStack(alignment: .top, spacing: T.space6) {
             Image(systemName: visual.symbol)
                 .font(.app(size: T.FontSize.body, weight: .semibold))
                 .foregroundStyle(visual.color)
                 .frame(
-                    width: T.rowLeadingIcon,
-                    height: T.rowLeadingIcon,
+                    width: T.rowIconWidth,
+                    height: ConnectionsLayout.rowLineHeight,
                     alignment: .center)
 
             VStack(alignment: .leading, spacing: T.space2) {
                 self.connectionRowTopLine(host: hostText, ruleType: ruleTypeText, rulePayload: rulePayloadText)
                 self.connectionRowMetrics(time: timeText, network: networkType, up: upText, down: downText)
-                self.connectionsChainsLine(parts: self.connectionChainsParts(conn.chains))
+                HStack(spacing: T.space6) {
+                    self.connectionsChainsLine(parts: self.connectionChainsParts(conn.chains))
+                    self.connectionRowCloseButton(id: conn.id, hovered: hovered)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            self.connectionRowCloseButton(id: conn.id, hovered: hovered)
         }
         .padding(.horizontal, T.space4)
-        .padding(.vertical, T.space2)
+        .padding(.vertical, T.space6)
         .background(nativeHoverRowBackground(hovered))
         .onHover { self.viewModel.hoveredConnectionID = self.nextHovered(
             current: self.viewModel.hoveredConnectionID, target: conn.id, isHovering: $0) }
@@ -221,20 +217,18 @@ struct ConnectionsTabView: TranslatingView {
                 fallback: self.tr("ui.common.na"),
                 width: columnWidth)
             self.connectionsMetricColumn(
-                symbol: "arrow.up",
-                text: up,
-                symbolColor: nativeInfo.opacity(T.Opacity.solid),
-                textColor: nativeInfo.opacity(T.Opacity.solid),
-                spacing: 0,
-                truncation: .tail,
-                width: columnWidth)
-            self.connectionsMetricColumn(
                 symbol: "arrow.down",
                 text: down,
-                symbolColor: nativePositive.opacity(T.Opacity.solid),
-                textColor: nativePositive.opacity(T.Opacity.solid),
-                spacing: 0,
+                symbolColor: T.downloadColor,
                 truncation: .tail,
+                alignment: .trailing,
+                width: columnWidth)
+            self.connectionsMetricColumn(
+                symbol: "arrow.up",
+                text: up,
+                symbolColor: T.uploadColor,
+                truncation: .tail,
+                alignment: .trailing,
                 width: columnWidth)
         }
         .frame(height: ConnectionsLayout.rowLineHeight)
@@ -246,11 +240,12 @@ struct ConnectionsTabView: TranslatingView {
         } label: {
             Image(systemName: "xmark")
                 .font(.app(size: T.FontSize.caption, weight: .semibold))
-                .frame(width: 10, height: 10)
+                .frame(width: T.rowIconWidth, height: ConnectionsLayout.rowLineHeight)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(self.tr("ui.action.close_connection"))
         .foregroundStyle(hovered ? nativeSecondaryLabel : nativeTertiaryLabel)
-        .frame(width: 12, height: 12)
         .opacity(hovered ? 1 : 0)
     }
 
@@ -281,27 +276,28 @@ struct ConnectionsTabView: TranslatingView {
         symbol: String,
         text: String,
         symbolColor: Color = .secondary,
-        textColor: Color = .secondary,
         fallback: String? = nil,
-        spacing: CGFloat = T.space2,
         truncation: Text.TruncationMode = .middle,
+        alignment: Alignment = .leading,
         width: CGFloat) -> some View
     {
         let renderedText = text.isEmpty ? (fallback ?? "") : text
 
-        return HStack(spacing: spacing) {
+        return HStack(spacing: T.space4) {
             Image(systemName: symbol)
                 .font(.app(size: T.FontSize.caption, weight: .semibold))
                 .foregroundStyle(symbolColor)
                 .frame(width: 10, alignment: .leading)
             Text(renderedText)
                 .font(.app(size: T.FontSize.caption, weight: .regular))
-                .foregroundStyle(textColor)
+                .foregroundStyle(self.nativeSecondaryLabel)
                 .lineLimit(1)
                 .truncationMode(truncation)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .minimumScaleFactor(T.minimumScale)
+                .frame(maxWidth: .infinity, alignment: alignment)
         }
-        .frame(width: width, alignment: .leading)
+        .padding(.leading, alignment == .trailing ? T.space6 : 0)
+        .frame(width: width)
     }
 
     func connectionsTopBadge(text: String) -> some View {
@@ -311,9 +307,6 @@ struct ConnectionsTabView: TranslatingView {
             .lineLimit(1)
             .truncationMode(.tail)
             .minimumScaleFactor(T.minimumScale)
-            .padding(.horizontal, T.space2)
-            .padding(.vertical, T.space1)
-            .background(nativeBadgeCapsule())
     }
 
     func connectionsTopPayload(text: String) -> some View {
@@ -327,10 +320,10 @@ struct ConnectionsTabView: TranslatingView {
     }
 
     func connectionsChainsLine(parts: [String]) -> some View {
-        let chainText = parts.joined(separator: " > ")
+        let chainText = parts.joined(separator: "  ›  ")
         let displayText = parts.isEmpty ? self.tr("ui.common.na") : chainText
 
-        return HStack(spacing: T.space2) {
+        return HStack(spacing: T.space4) {
             Image(systemName: "point.3.connected.trianglepath.dotted")
                 .font(.app(size: T.FontSize.caption, weight: .semibold))
                 .foregroundStyle(nativeSecondaryLabel)
@@ -359,14 +352,13 @@ struct ConnectionsTabView: TranslatingView {
         var ruleWidth = max(
             ConnectionsLayout.topRuleMinWidth,
             self
-                .connectionsMonospacedTextWidth(
+                .connectionTextWidth(
                     ruleText,
                     size: T.FontSize.caption,
-                    weight: .semibold) +
-                4)
+                    weight: .semibold))
         var payloadWidth = max(
             ConnectionsLayout.topPayloadMinWidth,
-            self.connectionsMonospacedTextWidth(
+            self.connectionTextWidth(
                 payloadText,
                 size: T.FontSize.caption,
                 weight: .medium))
@@ -406,16 +398,16 @@ struct ConnectionsTabView: TranslatingView {
         return (hostWidth, ruleWidth, payloadWidth)
     }
 
-    func connectionsMonospacedTextWidth(_ text: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
+    func connectionTextWidth(_ text: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
         let cacheKey = "\(text)\0\(size)\0\(weight.rawValue)"
-        if let cached = Self.textWidthCache[cacheKey] {
-            return cached
+        if let cached = Self.textWidthCache.object(forKey: cacheKey as NSString) {
+            return CGFloat(truncating: cached)
         }
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: size, weight: weight),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight),
         ]
         let width = ceil((text as NSString).size(withAttributes: attributes).width)
-        Self.textWidthCache[cacheKey] = width
+        Self.textWidthCache.setObject(NSNumber(value: Double(width)), forKey: cacheKey as NSString)
         return width
     }
 

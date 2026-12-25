@@ -5,11 +5,11 @@
 "ui.tab.logs" = "日志";
 "ui.tab.system" = "设置";
 
-"ui.log_filter.all" = "全部";
+"ui.log_filter.all" = "全部级别";
 "ui.log_filter.info" = "信息";
 "ui.log_filter.warning" = "警告";
 "ui.log_filter.error" = "错误";
-"ui.log_source.all" = "全部";
+"ui.log_source.all" = "全部来源";
 "ui.log_source.clashbar" = "ClashBar";
 "ui.log_source.mihomo" = "Mihomo";
 
@@ -85,13 +85,23 @@
 "ui.machine.add" = "添加机器";
 "ui.machine.edit" = "编辑机器";
 "ui.machine.save" = "保存";
+"ui.machine.count" = "共 %d 台远程机器";
+"ui.machine.empty" = "暂无远程机器";
+"ui.machine.empty_hint" = "添加远程 Mihomo 控制器后，即可在这里切换机器。";
+"ui.machine.current" = "当前机器";
+"ui.machine.status.connected" = "在线";
+"ui.machine.status.failed" = "无法连接";
+"ui.machine.status.checking" = "检测中";
+"ui.machine.status.unknown" = "待检测";
+"ui.machine.field.name_hint" = "办公室路由器";
+"ui.machine.field.optional" = "可选";
+"ui.machine.field.port_hint" = "请输入 1 到 65535 之间的端口。";
 "ui.machine.field.name" = "名称";
 "ui.machine.field.host" = "主机地址";
 "ui.machine.field.port" = "端口";
 "ui.machine.field.secret" = "密钥";
 "ui.machine.preview" = "预览：%@://%@:%@";
 "ui.machine.remote_readonly" = "(远程连接不可变更)";
-"ui.machine.local_label" = "本地";
 "ui.machine.remote_label" = "远程";
 
 "ui.section.local_app_settings" = "应用设置 (本地)";
@@ -127,6 +137,8 @@
 "ui.quick.ssid.usage_hint" = "开启后右键配置文件绑定";
 "ui.banner.ssid_strategy.title" = "ClashBar 配置自动切换";
 "ui.banner.copied.title" = "终端代理命令已复制";
+"ui.traffic.download" = "下载";
+"ui.traffic.upload" = "上传";
 "ui.banner.mode.title" = "运行模式";
 "ui.system_proxy.remote_target_warning" = "系统代理当前指向远程内核，请确认远程地址可达。";
 
@@ -144,7 +156,7 @@
 "ui.rules.column.stats" = "统计";
 "ui.rule.stats.rules" = "规则";
 "ui.rule.stats.sets" = "规则集";
-"ui.rules.type.all" = "全部";
+"ui.rules.type.all" = "全部类型";
 "ui.rules.type.domain" = "域名";
 "ui.rules.type.ip" = "IP";
 "ui.rules.type.ruleset" = "规则集";
@@ -160,11 +172,13 @@
 "ui.empty.rules" = "暂无规则数据";
 "ui.empty.rules.no_match" = "无匹配规则";
 "ui.empty.connections" = "暂无活动连接";
+"ui.empty.connections.no_match" = "无匹配连接";
 "ui.empty.logs" = "暂无日志";
+"ui.empty.logs.no_match" = "无匹配日志";
 
-"ui.placeholder.filter_connection" = "过滤域名、IP...";
-"ui.placeholder.filter_rule" = "搜索目标、类型、策略...";
-"ui.placeholder.search_logs" = "搜索日志...";
+"ui.placeholder.filter_connection" = "搜索域名、IP…";
+"ui.placeholder.filter_rule" = "搜索目标、类型、策略…";
+"ui.placeholder.search_logs" = "搜索日志…";
 "ui.placeholder.port" = "0";
 "ui.placeholder.system_proxy_exception" = "主机、域名、CIDR 或 <local>";
 
@@ -177,9 +191,9 @@
 "ui.network.sort.default" = "默认顺序";
 "ui.network.sort.newest" = "最新连接";
 "ui.network.sort.oldest" = "最早连接";
-"ui.network.sort.upload_desc" = "上传流量高到低";
-"ui.network.sort.download_desc" = "下载流量高到低";
-"ui.network.sort.total_desc" = "总流量高到低";
+"ui.network.sort.upload_desc" = "上传流量 ↓";
+"ui.network.sort.download_desc" = "下载流量 ↓";
+"ui.network.sort.total_desc" = "总流量 ↓";
 
 "ui.settings.auto_start_core" = "内核自启";
 "ui.settings.launch_at_login" = "开机自启";
