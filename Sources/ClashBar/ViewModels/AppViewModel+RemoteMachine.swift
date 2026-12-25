@@ -138,13 +138,15 @@ extension AppViewModel {
         self.controller = self.localExternalControllerDisplay
         self.controllerSecret = nil
         self.externalControllerDisplay = self.localExternalControllerDisplay
-        self.applyExternalUIConfiguration(hasURL: false, name: nil)
+        self.applyExternalUIConfiguration(enabled: false, name: nil)
         self.currentMode = .rule
         self.statusText = self.processManager.isRunning ? "Running" : "Stopped"
         self.activeMenuTab = .proxy
     }
 
     private func resetMachineSession() {
+        self.webUITask?.cancel()
+        self.webUITask = nil
         self.startupLatencyTask?.cancel()
         self.startupLatencyTask = nil
         self.startupRefreshTask?.cancel()
@@ -187,7 +189,10 @@ extension AppViewModel {
         if !self.showsDashboard {
             self.localSessionBeforePreview = self.captureLocalSession()
             if self.canUseController {
-                self.localControllerBeforePreview = (self.controller, self.controllerSecret)
+                self.localControllerBeforePreview = (
+                    self.controller,
+                    self.controllerSecret,
+                    (self.hasConfiguredExternalUI, self.configuredExternalUIName))
             }
         }
         self.resetMachineSession()
@@ -207,7 +212,7 @@ extension AppViewModel {
         self.controller = machine.controllerAddress
         self.controllerSecret = machine.secret
         self.externalControllerDisplay = machine.displayAddress
-        self.applyExternalUIConfiguration(hasURL: false, name: nil)
+        self.applyExternalUIConfiguration(enabled: false, name: machine.externalUIName)
         self.ensureAPIClient()
         self.statusText = "Starting"
         self.appendLog(
@@ -241,7 +246,7 @@ extension AppViewModel {
             // The on-disk file may have changed while previewing another machine.
             self.controller = previous.address
             self.controllerSecret = previous.secret
-            self.refreshControllerUIURL()
+            self.applyExternalUIConfiguration(enabled: previous.ui.enabled, name: previous.ui.name)
             self.ensureAPIClient()
         } else if let configPath {
             self.applyExternalControllerFromSelectedConfigFile(configPath: configPath)
@@ -251,7 +256,7 @@ extension AppViewModel {
             self.controllerSecret = nil
             self.externalControllerDisplay = fallback
             self.localExternalControllerDisplay = fallback
-            self.applyExternalUIConfiguration(hasURL: false, name: nil)
+            self.applyExternalUIConfiguration(enabled: false, name: nil)
             self.ensureAPIClient()
         }
         if let snapshot = self.loadPersistedEditableSettingsSnapshot() {

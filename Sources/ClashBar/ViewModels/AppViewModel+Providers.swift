@@ -126,11 +126,13 @@ extension AppViewModel {
 
         guard checkpoint() else { return }
 
+        var failed = 0
         func fetchProviderSummary(_ endpoint: Endpoint, onError: (Error) -> String) async -> ProviderSummary {
             do {
                 let client = try self.clientOrThrow()
                 return try await client.request(endpoint)
             } catch {
+                failed += 1
                 appendLog(level: "error", message: onError(error))
                 return ProviderSummary(providers: [:])
             }
@@ -147,7 +149,6 @@ extension AppViewModel {
         let ruleNames = ruleProviders.providers.keys.sorted()
         let total = proxyNames.count + ruleNames.count
         var done = 0
-        var failed = 0
         func publishUpdatingProgress() {
             self.updateProviderRefreshStatus(
                 ProviderRefreshStatusUpdate(

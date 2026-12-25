@@ -7,6 +7,7 @@ struct RemoteMachine: Identifiable, Codable, Equatable, Hashable {
     var port: Int
     var secret: String?
     var useHTTPS: Bool
+    var externalUIName: String?
 
     var controllerAddress: String {
         if self.useHTTPS {
@@ -25,7 +26,8 @@ struct RemoteMachine: Identifiable, Codable, Equatable, Hashable {
         host: String,
         port: Int = 9090,
         secret: String? = nil,
-        useHTTPS: Bool = false)
+        useHTTPS: Bool = false,
+        externalUIName: String? = nil)
     {
         self.id = id
         self.name = name
@@ -33,6 +35,7 @@ struct RemoteMachine: Identifiable, Codable, Equatable, Hashable {
         self.port = port
         self.secret = secret
         self.useHTTPS = useHTTPS
+        self.externalUIName = externalUIName
     }
 }
 

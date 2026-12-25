@@ -99,6 +99,8 @@
 "ui.machine.field.name" = "Name";
 "ui.machine.field.host" = "Host";
 "ui.machine.field.port" = "Port";
+"ui.machine.field.web_ui" = "WebUI folder";
+"ui.machine.field.web_ui_hint" = "Auto-detect, e.g. xd";
 "ui.machine.field.secret" = "Secret";
 "ui.machine.preview" = "Preview: %@://%@:%@";
 "ui.machine.remote_readonly" = "(Remote, read-only)";
@@ -360,6 +362,11 @@
 "log.restart.failed" = "Failed to restart core: %@";
 "log.network.offline_auto_stop" = "Network offline detected. Core stopped and will auto-start after recovery.";
 "log.network.waiting_for_internet" = "Network connected. Waiting for Internet access before restarting the core.";
+"app.settings.error.restore_mismatch" = "The core returned a different mode or switch state after the update.";
+"app.settings.error.upgrade_restore" = "Could not verify settings after the core update. %@";
+"log.network.waiting_for_core" = "Core started. Retrying the direct connectivity check.";
+"log.core_upgrade.restore_failed" = "Core settings not verified";
+"log.network.partial_recovery" = "Direct access works, but latency checks or provider updates still fail. Check the subscription or nodes.";
 "log.network.online_auto_start" = "Network recovered. Auto-starting core.";
 "log.ssid_strategy.monitor_failed" = "SSID monitoring failed: %@";
 "log.ssid_strategy.authorization_required" = "SSID Strategy needs location permission before it can switch configs by Wi-Fi.";

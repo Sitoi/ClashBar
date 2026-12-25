@@ -173,6 +173,7 @@ struct ConfigSnapshot: Codable, Equatable {
     let mixedPort: Int?
     let tun: TunConfig?
     let externalController: String?
+    let externalUI: String?
     let externalUIURL: String?
     let externalUIName: String?
 
@@ -193,6 +194,7 @@ struct ConfigSnapshot: Codable, Equatable {
         case mixedPort = "mixed-port"
         case tun
         case externalController = "external-controller"
+        case externalUI = "external-ui"
         case externalUIURL = "external-ui-url"
         case externalUIName = "external-ui-name"
     }

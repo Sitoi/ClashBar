@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 struct ConfigFileSignature: Equatable {
@@ -10,6 +11,20 @@ struct ConfigFileSignature: Equatable {
         self.modifiedAt = attributes?[.modificationDate] as? Date
         self.size = attributes?[.size] as? Int ?? -1
         self.fileNumber = attributes?[.systemFileNumber] as? UInt64
+    }
+
+    /// A paused writer need not change mtime or size. Exclude our O_EVTONLY
+    /// watcher and ask only whether this user still has the selected file open.
+    nonisolated static func hasOpenHandle(at url: URL) -> Bool {
+        var pid: pid_t = 0
+        let bytes = proc_listpidspath(
+            UInt32(PROC_UID_ONLY),
+            getuid(),
+            url.path,
+            UInt32(PROC_LISTPIDSPATH_EXCLUDE_EVTONLY),
+            &pid,
+            Int32(MemoryLayout<pid_t>.stride))
+        return bytes > 0
     }
 
     func isStable(at url: URL) -> Bool {
@@ -95,11 +110,6 @@ extension AppViewModel {
             return
         }
         guard self.pendingConfigChangeRestart || selectedConfigChanged else { return }
-        guard self.isRuntimeRunning else {
-            self.pendingConfigChangeRestart = false
-            return
-        }
-
         if self.isCoreActionProcessing {
             if selectedConfigChanged, !self.isTunSyncing {
                 self.pendingConfigChangeRestart = true
@@ -108,20 +118,44 @@ extension AppViewModel {
             return
         }
 
-        // An in-place write may pause after truncating or extending the selected file.
+        guard self.isRuntimeRunning else {
+            self.pendingConfigChangeRestart = false
+            return
+        }
+
+        // Leave the debounce task cancellable through the entire quiet period.
+        // Replacing a truncated file too early strands the writer on the old inode.
         if let selected = self.configService.selectedConfig {
-            guard let signature = scan.1[selected.lastPathComponent] else { return }
+            guard let signature = scan.1[selected.lastPathComponent],
+                  let revision = try? LocalConfigRevision(file: selected) else { return }
             self.pendingConfigChangeRestart = true
-            guard await (try? Task.sleep(for: .milliseconds(500))) != nil else { return }
+            let quietPeriod: Duration = revision.isBlank ? .seconds(15) : .milliseconds(500)
+            guard await (try? Task.sleep(for: quietPeriod)) != nil else { return }
+            var waitSeconds = 1
+            while await Task.detached(priority: .utility, operation: {
+                ConfigFileSignature.hasOpenHandle(at: selected)
+            }).value {
+                guard self.isRuntimeRunning, !self.isRemoteTarget, self.configService.isSelected(selected) else {
+                    self.pendingConfigChangeRestart = false
+                    return
+                }
+                guard await (try? Task.sleep(for: .seconds(waitSeconds))) != nil else { return }
+                waitSeconds = min(8, waitSeconds * 2)
+            }
+            guard !Task.isCancelled else { return }
             guard self.configService.selectedConfig == selected else {
                 self.pendingConfigChangeRestart = false
                 return
             }
-            guard signature == ConfigFileSignature(url: selected), !self.isCoreActionProcessing else {
+            guard signature == ConfigFileSignature(url: selected), !self.isCoreActionProcessing,
+                  (try? LocalConfigRevision(file: selected)) == revision
+            else {
                 self.scheduleConfigDirectoryRefresh()
                 return
             }
-            guard self.isRuntimeRunning, !self.isRemoteTarget else {
+            guard self.isRuntimeRunning, !self.isRemoteTarget,
+                  revision != (try? self.workingDirectoryManager.readLastGoodConfig())
+            else {
                 self.pendingConfigChangeRestart = false
                 return
             }

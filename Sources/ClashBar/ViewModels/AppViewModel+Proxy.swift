@@ -136,14 +136,18 @@ extension AppViewModel {
 
     func refreshGroupLatency(_ group: ProxyGroup) async {
         guard let client = try? self.clientOrThrow(),
-              await self.measureGroupLatency(group, client: client),
+              await self.measureGroupLatency(group, client: client) != .unavailable,
               client === self.apiClient else { return }
         await self.refreshProxyGroups()
     }
 
-    private func measureGroupLatency(_ group: ProxyGroup, client: MihomoAPIService) async -> Bool {
-        guard client === self.apiClient, !groupLatencyLoading.contains(group.name) else { return false }
-        var measured = false
+    enum LatencyResult {
+        case unavailable, allTimedOut, reachable
+    }
+
+    private func measureGroupLatency(_ group: ProxyGroup, client: MihomoAPIService) async -> LatencyResult {
+        guard client === self.apiClient, !groupLatencyLoading.contains(group.name) else { return .unavailable }
+        var measured = LatencyResult.unavailable
         let testURL = group.testUrl?.trimmedNonEmpty ?? defaultHealthcheckURL
         let timeout = group.timeout.flatMap { $0 > 0 ? $0 : nil } ?? defaultHealthcheckTimeoutMilliseconds
         await runRefresh {
@@ -161,33 +165,45 @@ extension AppViewModel {
                 guard ProxyDelayHistory.isTestFailure(error) else { throw error }
             }
             guard client === self.apiClient, !Task.isCancelled else { return }
-            self.applyMeasuredNodeDelays(group.measuredDelays(delays), startedAt: start)
-            measured = true
+            let results = group.measuredDelays(delays)
+            self.applyMeasuredNodeDelays(results, startedAt: start)
+            if !results.isEmpty {
+                measured = results.values.contains { $0 > 0 } ? .reachable : .allTimedOut
+            }
         }
         return measured
     }
 
-    func refreshAllGroupLatencies(includeHiddenGroups: Bool = false) async {
+    @discardableResult
+    func refreshAllGroupLatencies(includeHiddenGroups: Bool = false) async -> LatencyResult {
         let modeScopedGroups = self.currentMode == .global
             ? self.proxyGroups
             : self.proxyGroups.filter { $0.name.caseInsensitiveCompare("GLOBAL") != .orderedSame }
         let groups = includeHiddenGroups
             ? modeScopedGroups
             : modeScopedGroups.filter { $0.hidden != true }
-        guard !groups.isEmpty, let client = try? self.clientOrThrow() else { return }
-        let measured = await withTaskGroup(of: Bool.self) { taskGroup in
+        guard !groups.isEmpty, let client = try? self.clientOrThrow() else { return .unavailable }
+        let result = await withTaskGroup(of: LatencyResult.self) { taskGroup in
             for group in groups {
                 taskGroup.addTask { [weak self] in
-                    await self?.measureGroupLatency(group, client: client) ?? false
+                    await self?.measureGroupLatency(group, client: client) ?? .unavailable
                 }
             }
-            var anyMeasured = false
-            for await success in taskGroup where success { anyMeasured = true }
-            return anyMeasured
+            var measured = LatencyResult.unavailable
+            for await value in taskGroup where value != .unavailable && measured != .reachable {
+                measured = value
+            }
+            return measured
         }
-        if measured, client === self.apiClient, !Task.isCancelled {
-            await self.refreshProxyGroups()
+        guard result != .unavailable, client === self.apiClient, !Task.isCancelled else { return .unavailable }
+        await self.refreshProxyGroups()
+        if result == .allTimedOut, !self.showsDashboard, self.networkReachabilityStatus == .online,
+           !self.shouldResumeCoreAfterNetworkRecovery, client === self.apiClient, !Task.isCancelled
+        {
+            self.shouldResumeCoreAfterNetworkRecovery = true
+            self.scheduleAutoStartForNetworkRecoveryIfNeeded()
         }
+        return result
     }
 
     func isProxyLatencyTesting(group: String, node: String) -> Bool {
@@ -345,8 +361,26 @@ extension AppViewModel {
     }
 
     func openControllerWebUI() {
-        guard let url = URL(string: self.controllerUIURL) else { return }
-        _ = NSWorkspace.shared.open(url)
+        guard self.webUITask == nil else { return }
+        self.webUITask = Task {
+            defer { if !Task.isCancelled { self.webUITask = nil } }
+            guard let url = await self.resolvedControllerWebUI(), !Task.isCancelled else { return }
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func resolvedControllerWebUI() async -> URL? {
+        guard !self.needsRemoteMachine, !self.controllerUIURL.isEmpty else { return nil }
+        let target = self.remoteMachineStore.activeTarget
+        guard !target.isLocal, self.configuredExternalUIName == nil,
+              let root = URL(string: self.configuredControllerUIURL(self.controller, externalUIName: nil))
+        else { return URL(string: self.controllerUIURL) }
+
+        // Some controllers omit external-ui-name from /configs, even when serving a dashboard.
+        let discovered = await RemoteWebUIProbe.find(root: root, session: self.apiSession)
+        guard !Task.isCancelled, target == self.remoteMachineStore.activeTarget else { return nil }
+        if self.configuredExternalUIName == nil, let discovered { return discovered }
+        return URL(string: self.controllerUIURL)
     }
 
     private func configuredControllerUIURL(_ controller: String, externalUIName: String?) -> String {
@@ -354,10 +388,7 @@ extension AppViewModel {
             return "\(self.normalizedControllerAddress(controller))/ui"
         }
 
-        var path = "/ui"
-        if let externalUIName = externalUIName?.trimmedNonEmpty {
-            path += "/\(self.encodedURLPathComponent(externalUIName))"
-        }
+        let path = externalUIName.map { "/ui/\($0)/" } ?? "/ui/"
         components.path = path
         components.query = nil
         components.fragment = nil
@@ -382,11 +413,6 @@ extension AppViewModel {
         var components = URLComponents(string: "https://metacubex.github.io/metacubexd/")!
         components.fragment = fragmentComponents.string
         return components.string ?? "https://metacubex.github.io/metacubexd/#/setup"
-    }
-
-    private func encodedURLPathComponent(_ value: String) -> String {
-        let allowedCharacters = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
-        return value.addingPercentEncoding(withAllowedCharacters: allowedCharacters) ?? value
     }
 }
 

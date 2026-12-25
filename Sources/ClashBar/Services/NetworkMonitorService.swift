@@ -47,16 +47,21 @@ final class NetworkReachabilityMonitor {
 }
 
 enum NetworkRecoveryProbe {
-    static func canReachInternet() async -> Bool {
+    static let endpoints = [
+        "https://www.gstatic.com/generate_204",
+        "https://captive.apple.com/hotspot-detect.html",
+    ]
+
+    static func canReachInternet(using injectedSession: URLSession? = nil) async -> Bool {
         let configuration = URLSessionFactory.makeEphemeralConfiguration(options: .init(
             timeoutIntervalForRequest: 3,
             timeoutIntervalForResource: 5))
         // The local proxy may still be configured while its core is stopped.
         configuration.connectionProxyDictionary = [:]
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
+        let session = injectedSession ?? URLSession(configuration: configuration)
+        defer { if injectedSession == nil { session.invalidateAndCancel() } }
 
-        for endpoint in ["https://www.gstatic.com/generate_204", "https://captive.apple.com/hotspot-detect.html"] {
+        for endpoint in self.endpoints {
             guard !Task.isCancelled, let url = URL(string: endpoint) else { return false }
             guard let (data, response) = try? await session.data(from: url),
                   let http = response as? HTTPURLResponse,

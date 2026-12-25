@@ -211,7 +211,8 @@ extension AppViewModel {
     }
 
     private func refreshMediumFrequency() async {
-        guard !self.needsRemoteMachine else { return }
+        guard !self.needsRemoteMachine, !self.isCoreUpgradeInFlight, self.coreActionState != .reloading else { return }
+        let generation = self.settingsUpdateGeneration
         await runRefresh(isDashboardRefresh: self.isRemoteTarget) {
             let client = try self.clientOrThrow()
             async let versionTask: VersionInfo = client.request(.version)
@@ -227,7 +228,8 @@ extension AppViewModel {
                     proxyGroupsTask,
                     providersTask)
 
-                guard client === self.apiClient, !Task.isCancelled else { return }
+                guard client === self.apiClient, generation == self.settingsUpdateGeneration,
+                      !Task.isCancelled else { return }
                 self.version = versionInfo.version
                 self.applyRuntimeConfigSnapshot(configSnapshot)
                 self.noteProxyProvidersAPIAvailability(error: providersResult.error)
@@ -236,7 +238,8 @@ extension AppViewModel {
                     proxyProviders: providersResult.providers)
             } else {
                 let (versionInfo, configSnapshot) = try await (versionTask, configTask)
-                guard client === self.apiClient, !Task.isCancelled else { return }
+                guard client === self.apiClient, generation == self.settingsUpdateGeneration,
+                      !Task.isCancelled else { return }
                 self.version = versionInfo.version
                 self.applyRuntimeConfigSnapshot(configSnapshot)
             }
@@ -251,12 +254,13 @@ extension AppViewModel {
         return config
     }
 
-    private func applyRuntimeConfigSnapshot(_ config: ConfigSnapshot) {
+    func applyRuntimeConfigSnapshot(_ config: ConfigSnapshot) {
         let remoteMode = normalizeMode(config.mode)
         if let remoteMode {
             currentMode = remoteMode
         }
-        if self.isRemoteTarget {
+        let hasUI = config.externalUI.trimmedNonEmpty != nil || config.externalUIURL.trimmedNonEmpty != nil
+        if case let .remote(machine) = self.remoteMachineStore.activeTarget {
             if self.isTunEnabled != (config.tunEnabled ?? false) {
                 self.isTunEnabled = config.tunEnabled ?? false
             }
@@ -265,9 +269,7 @@ extension AppViewModel {
                 self.remoteConfig = config
                 self.refreshLogsStreamLevelIfNeeded()
             }
-            self.applyExternalUIConfiguration(
-                hasURL: config.externalUIURL.trimmedNonEmpty != nil,
-                name: config.externalUIName)
+            self.applyExternalUIConfiguration(enabled: hasUI, name: machine.externalUIName ?? config.externalUIName)
             return
         }
         logLevel = config.logLevel ?? logLevel
@@ -280,10 +282,8 @@ extension AppViewModel {
 
         tunStack = config.tun?.stack?.trimmedNonEmpty ?? tunStack
 
-        if config.externalUIURL != nil || config.externalUIName != nil {
-            self.applyExternalUIConfiguration(
-                hasURL: config.externalUIURL.trimmedNonEmpty != nil,
-                name: config.externalUIName)
+        if hasUI || config.externalUIName.trimmedNonEmpty != nil {
+            self.applyExternalUIConfiguration(enabled: hasUI, name: config.externalUIName)
         }
         syncEditableSettings(from: config)
         refreshLogsStreamLevelIfNeeded()

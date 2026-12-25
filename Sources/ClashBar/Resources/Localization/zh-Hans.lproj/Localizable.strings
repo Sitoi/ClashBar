@@ -101,6 +101,8 @@
 "ui.machine.field.name" = "名称";
 "ui.machine.field.host" = "主机地址";
 "ui.machine.field.port" = "端口";
+"ui.machine.field.web_ui" = "WebUI 目录";
+"ui.machine.field.web_ui_hint" = "自动识别，可填 xd";
 "ui.machine.field.secret" = "密钥";
 "ui.machine.preview" = "预览：%@://%@:%@";
 "ui.machine.remote_readonly" = "(远程连接不可变更)";
@@ -362,6 +364,11 @@
 "log.restart.failed" = "重启内核失败: %@";
 "log.network.offline_auto_stop" = "检测到网络断开，已停止内核；网络恢复后将自动启动。";
 "log.network.waiting_for_internet" = "网络已连接，等待外网可用后再启动内核。";
+"app.settings.error.restore_mismatch" = "内核返回的运行模式或开关与更新前不一致。";
+"app.settings.error.upgrade_restore" = "内核更新后未能确认设置已恢复。%@";
+"log.network.waiting_for_core" = "内核已启动，直连探测尚未通过，稍后重试。";
+"log.core_upgrade.restore_failed" = "内核更新后设置未确认";
+"log.network.partial_recovery" = "直连探测通过，但节点测速或资源更新仍有失败。请检查订阅或节点状态。";
 "log.network.online_auto_start" = "检测到网络恢复，正在自动启动内核。";
 "log.ssid_strategy.monitor_failed" = "SSID 监听失败: %@";
 "log.ssid_strategy.authorization_required" = "SSID 策略需要定位权限，当前无法根据 Wi-Fi 自动切换配置。";

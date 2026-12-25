@@ -10,7 +10,7 @@ final class AppViewModel: ObservableObject {
 
     var hasStartedLocalSession = false
     var localSessionBeforePreview: LocalSessionState?
-    var localControllerBeforePreview: (address: String, secret: String?)?
+    var localControllerBeforePreview: (address: String, secret: String?, ui: (enabled: Bool, name: String?))?
     var restoringLocalSession: LocalSessionState?
     @Published var isRemoteOnly = false
     @Published var remoteConfig: ConfigSnapshot?
@@ -34,6 +34,7 @@ final class AppViewModel: ObservableObject {
     @Published var controllerSecret: String?
     var hasConfiguredExternalUI = false
     var configuredExternalUIName: String?
+    var webUITask: Task<Void, Never>?
 
     let trafficStore = TrafficStore()
     var traffic: TrafficSnapshot {
@@ -203,6 +204,7 @@ final class AppViewModel: ObservableObject {
 
     @Published var coreActionState: CoreActionState = .idle
     @Published var coreUpgradeState: CoreUpgradeState = .idle
+    var settingsUpdateGeneration = 0
     @Published var geoUpdateState: GeoUpdateState = .idle
     var providerRefreshStatus: ProviderRefreshStatus {
         get { self.proxyStore.providerRefreshStatus }
@@ -235,7 +237,7 @@ final class AppViewModel: ObservableObject {
 
     @Published var settingsSyncingKey: String?
     var isCoreSettingSyncing: Bool {
-        self.settingsSyncingKey != nil
+        self.settingsSyncingKey != nil || self.isCoreUpgradeInFlight || self.coreActionState == .reloading
     }
 
     @Published var settingsErrorMessage: String?
@@ -358,7 +360,7 @@ final class AppViewModel: ObservableObject {
     }
 
     var isCoreActionProcessing: Bool {
-        self.coreActionState != .idle
+        self.coreActionState != .idle || self.isCoreUpgradeInFlight
     }
 
     var primaryCoreActionLabel: String {

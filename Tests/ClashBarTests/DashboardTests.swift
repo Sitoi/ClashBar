@@ -48,8 +48,13 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
     static let reloadBody = OSAllocatedUnfairLock(initialState: Data())
     static let restarting = OSAllocatedUnfairLock(initialState: false)
     static let rejectRestart = OSAllocatedUnfairLock(initialState: false)
+    static let captivePortal = OSAllocatedUnfairLock(initialState: false)
+    static let directFailures = OSAllocatedUnfairLock(initialState: 0)
+    static let groupFailures = OSAllocatedUnfairLock(initialState: 0)
+    static let ignoredPatches = OSAllocatedUnfairLock(initialState: 0)
     static let acceptReload = OSAllocatedUnfairLock(initialState: false)
     static let stopOnReload = OSAllocatedUnfairLock<ManagedTestCore?>(initialState: nil)
+    static let uiPages = OSAllocatedUnfairLock(initialState: [String: String]())
     static let refusedConnections = OSAllocatedUnfairLock(initialState: 0)
 
     private func readBody() -> Data {
@@ -103,9 +108,25 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
         }
         if authorized, operation == "PATCH /configs" {
             let data = self.readBody()
-            Self.patches.withLock { $0.append(data) }
+            let ignored = Self.ignoredPatches.withLock { remaining in
+                guard remaining > 0 else { return false }
+                remaining -= 1
+                return true
+            }
+            if !ignored { Self.patches.withLock { $0.append(data) } }
         }
         var status = authorized || operation == "GET /subscription.yaml" ? 200 : 401
+        let loginPage = Self.captivePortal.withLock { $0 }
+        if operation == "GET /generate_204" { status = loginPage ? 200 : 204 }
+        if operation == "GET /hotspot-detect.html" { status = 200 }
+        if operation == "GET /proxies/DIRECT/delay" || operation == "GET /group/Auto/delay" {
+            let failures = operation == "GET /proxies/DIRECT/delay" ? Self.directFailures : Self.groupFailures
+            if failures.withLock({ count in
+                guard count > 0 else { return false }
+                count -= 1
+                return true
+            }) { status = 504 }
+        }
         if authorized, operation == "PUT /configs" {
             Self.stopOnReload.withLock { $0?.stopImmediately() }
             let data = self.readBody()
@@ -124,13 +145,30 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
             Self.restarting.withLock { $0 = false }
             status = 503
         }
-        let body = switch operation {
+        let isUI = url.path == "/ui" || url.path.hasPrefix("/ui/")
+        let page = Self.uiPages.withLock { $0[url.absoluteString] }
+        if isUI { status = token == nil && page != nil ? 200 : 404 }
+        let body = page ?? self.responseBody(operation, loginPage: loginPage)
+        guard let response = HTTPURLResponse(
+            url: url,
+            statusCode: status,
+            httpVersion: nil,
+            headerFields: isUI ? ["Content-Type": "text/html; charset=utf-8"] : nil) else { return }
+        self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        self.client?.urlProtocol(self, didLoad: Data(body.utf8))
+        self.client?.urlProtocolDidFinishLoading(self)
+    }
+
+    private func responseBody(_ operation: String, loginPage: Bool) -> String {
+        switch operation {
         case "PUT /proxies/Login": "<!DOCTYPE html><html>Login</html>"
+        case "GET /generate_204", "GET /hotspot-detect.html": loginPage ? "<body>Login</body>" : ""
+        case "GET /proxies/DIRECT/delay": #"{"delay":18}"#
         case "GET /subscription.yaml": "proxy-groups: []"
         case "GET /group/Auto/delay": #"{"A":35}"#
         case "GET /group/Game/delay": #"{"B":22}"#
         case "PUT /configs": ""
-        case "POST /restart": #"{"status":"ok"}"#
+        case "POST /upgrade", "POST /restart": #"{"status":"ok"}"#
         case "GET /version": #"{"version":"v1.19.32","meta":true}"#
         case "GET /configs": self.configResponse()
         case "GET /providers/proxies": #"{"providers":{"Nodes":{"name":"Nodes","vehicleType":"HTTP"}}}"#
@@ -139,14 +177,6 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
         case "GET /proxies": #"{"proxies":{"Auto":{"name":"Auto","type":"Selector","now":"A","all":["A","B"]}}}"#
         default: "{}"
         }
-        guard let response = HTTPURLResponse(
-            url: url,
-            statusCode: status,
-            httpVersion: nil,
-            headerFields: nil) else { return }
-        self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        self.client?.urlProtocol(self, didLoad: Data(body.utf8))
-        self.client?.urlProtocolDidFinishLoading(self)
     }
 }
 
@@ -193,6 +223,7 @@ struct DashboardTests {
         model.controller = "127.0.0.1:9909"
         model.controllerSecret = "local-test"
         model.version = "v1.19.32"
+        try #require(model.statusBarDisplayMode == .iconOnly && !model.isPanelPresented)
         model.statusText = model.processManager.isRunning ? "Running" : "Stopped"
         try await test(model)
     }
@@ -448,6 +479,299 @@ struct DashboardTests {
         }
     }
 
+    @Test func `a slow in-place save cannot trigger a rollback or lose its open writer`() async throws {
+        let core = ManagedTestCore()
+        try await self.withStubModel(process: core) { model in
+            let file = try #require(model.ensureConfigDirectoryAvailable()).appendingPathComponent("A.yaml")
+            let good = Data(self.workingYAML.utf8)
+            try good.write(to: file)
+            let manager = model.workingDirectoryManager
+            try manager.saveLastGoodConfig(LocalConfigRevision(name: "A.yaml", data: good))
+            model.reloadConfigFileList()
+            model.startConfigDirectoryMonitoringIfNeeded()
+            defer { model.stopConfigDirectoryMonitoring() }
+            let writer = try FileHandle(forWritingTo: file)
+            try writer.truncate(atOffset: 0)
+            try await Task.sleep(for: .milliseconds(2600))
+            #expect(try Data(contentsOf: file).isEmpty)
+            #expect(model.pendingConfigChangeRestart)
+            let updated = Data((self.workingYAML + "# saved").utf8)
+            try writer.write(contentsOf: updated)
+            try writer.close()
+            #expect(try Data(contentsOf: file) == updated)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while try manager.readLastGoodConfig()?.data != updated, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(try manager.readLastGoodConfig()?.data == updated)
+            #expect(core.launches.withLock { $0 } == ["A.yaml"])
+            let files = try FileManager.default.contentsOfDirectory(atPath: manager.recoveryDirectory.path)
+            #expect(!files.contains { $0.hasPrefix("rejected-") })
+        }
+    }
+
+    @Test func `upgrade cannot report success when the controller ignores the settings patch`() async throws {
+        try await self.withStubModel { model in
+            model.version = "v1.19.31"
+            model.currentMode = .rule
+            model.settingsAllowLan = true
+            DashboardStub.patches.withLock { $0.removeAll() }
+            DashboardStub.ignoredPatches.withLock { $0 = 2 }
+            defer {
+                DashboardStub.ignoredPatches.withLock { $0 = 0 }
+                DashboardStub.patches.withLock { $0.removeAll() }
+            }
+            await model.upgradeCore()
+            guard case .failed = model.coreUpgradeState else {
+                Issue.record("An ignored patch must fail the restore step")
+                return
+            }
+            #expect(model.settingsErrorMessage != nil)
+            #expect(model.currentMode == .rule)
+            #expect(model.settingsAllowLan)
+        }
+    }
+
+    @Test func `network recovery waits for direct access then retries a timed out group`() async throws {
+        let core = ManagedTestCore()
+        try await self.withStubModel(process: core) { model in
+            try #require(model.apiSession != nil)
+            model.proxyGroups = [ProxyGroup(name: "Auto", all: ["A"])]
+            model.networkReachabilityStatus = .online
+            model.shouldResumeCoreAfterNetworkRecovery = true
+            DashboardStub.requests.withLock { $0.removeAll() }
+            DashboardStub.directFailures.withLock { $0 = 2 }
+            DashboardStub.groupFailures.withLock { $0 = 1 }
+            defer {
+                model.stopNetworkReachabilityMonitoring()
+                DashboardStub.directFailures.withLock { $0 = 0 }
+                DashboardStub.groupFailures.withLock { $0 = 0 }
+            }
+            model.scheduleAutoStartForNetworkRecoveryIfNeeded()
+            try await Task.sleep(for: .milliseconds(350))
+            #expect(model.shouldResumeCoreAfterNetworkRecovery)
+            #expect(!DashboardStub.requests.withLock { $0.contains("GET /providers/proxies") })
+            let deadline = ContinuousClock.now + .seconds(7)
+            while model.shouldResumeCoreAfterNetworkRecovery, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let calls = DashboardStub.requests.withLock { $0 }
+            #expect(!model.shouldResumeCoreAfterNetworkRecovery)
+            #expect(calls.filter { $0 == "GET /proxies/DIRECT/delay" }.count >= 3)
+            #expect(calls.filter { $0 == "GET /group/Auto/delay" }.count == 2)
+            #expect(calls.filter { $0 == "PUT /providers/rules/Sites" }.count == 1)
+            #expect(model.delayValue(group: "Auto", node: "A") == 35)
+            #expect(core.launches.withLock { $0.isEmpty })
+        }
+    }
+
+    @Test func `successful upgrade verifies all controls without replacing new ports`() async throws {
+        try await self.withStubModel { model in
+            model.version = "v1.19.31"
+            model.currentMode = .direct
+            model.settingsAllowLan = true
+            model.settingsIPv6 = false
+            model.settingsTCPConcurrent = true
+            DashboardStub.patches.withLock { $0.removeAll() }
+            defer { DashboardStub.patches.withLock { $0.removeAll() } }
+            await model.upgradeCore()
+            #expect(model.coreUpgradeState == .succeeded)
+            #expect(model.currentMode == .direct)
+            #expect(model.settingsAllowLan)
+            #expect(!model.settingsIPv6)
+            #expect(model.settingsTCPConcurrent)
+            #expect(!model.isTunEnabled)
+            #expect(model.settingsMixedPort == "7777")
+            #expect(model.settingsErrorMessage == nil)
+        }
+    }
+
+    @Test func `a login page prevents automatic startup and cancelling recovery stops retries`() async throws {
+        let core = ManagedTestCore(running: false)
+        try await self.withStubModel(process: core) { model in
+            try #require(model.apiSession != nil)
+            model.networkReachabilityStatus = .online
+            model.shouldResumeCoreAfterNetworkRecovery = true
+            DashboardStub.requests.withLock { $0.removeAll() }
+            DashboardStub.captivePortal.withLock { $0 = true }
+            defer { DashboardStub.captivePortal.withLock { $0 = false } }
+            model.scheduleAutoStartForNetworkRecoveryIfNeeded()
+            let task = model.networkAutoStartTask
+            try await Task.sleep(for: .milliseconds(350))
+            #expect(model.shouldResumeCoreAfterNetworkRecovery)
+            model.stopNetworkReachabilityMonitoring()
+            await task?.value
+            #expect(DashboardStub.requests.withLock { $0 } == ["GET /generate_204", "GET /hotspot-detect.html"])
+            #expect(core.launches.withLock { $0.isEmpty })
+            #expect(!model.shouldResumeCoreAfterNetworkRecovery)
+        }
+    }
+
+    @Test func `a permanently blank watched file still rolls back once`() async throws {
+        let core = ManagedTestCore()
+        try await self.withStubModel(process: core) { model in
+            let file = try #require(model.ensureConfigDirectoryAvailable()).appendingPathComponent("A.yaml")
+            let manager = model.workingDirectoryManager
+            let good = Data(self.workingYAML.utf8)
+            try good.write(to: file)
+            try manager.saveLastGoodConfig(LocalConfigRevision(name: "A.yaml", data: good))
+            model.reloadConfigFileList()
+            model.startConfigDirectoryMonitoringIfNeeded()
+            defer { model.stopConfigDirectoryMonitoring() }
+            try Data().write(to: file, options: .atomic)
+            let deadline = ContinuousClock.now + .seconds(21)
+            while try Data(contentsOf: file).isEmpty, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            #expect(try Data(contentsOf: file) == good)
+            #expect(!model.pendingConfigChangeRestart)
+            #expect(core.launches.withLock { $0.isEmpty })
+            let files = try FileManager.default.contentsOfDirectory(atPath: manager.recoveryDirectory.path)
+            #expect(files.filter { $0.hasPrefix("rejected-") }.count == 1)
+        }
+    }
+
+    @Test func `a partial invalid save stays untouched while a writer holds the file open`() async throws {
+        let core = ManagedTestCore()
+        try await self.withStubModel(process: core) { model in
+            let file = try #require(model.ensureConfigDirectoryAvailable()).appendingPathComponent("A.yaml")
+            let good = Data(self.workingYAML.utf8)
+            try good.write(to: file)
+            try model.workingDirectoryManager.saveLastGoodConfig(LocalConfigRevision(name: "A.yaml", data: good))
+            model.reloadConfigFileList()
+            model.startConfigDirectoryMonitoringIfNeeded()
+            defer { model.stopConfigDirectoryMonitoring() }
+            let writer = try FileHandle(forWritingTo: file)
+            try writer.truncate(atOffset: 0)
+            let partial = Data("# invalid".utf8)
+            try writer.write(contentsOf: partial)
+            try await Task.sleep(for: .milliseconds(2800))
+            #expect(try Data(contentsOf: file) == partial)
+            try writer.close()
+            let deadline = ContinuousClock.now + .seconds(6)
+            while try Data(contentsOf: file) != good, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(try Data(contentsOf: file) == good)
+            #expect(core.launches.withLock { $0.isEmpty })
+        }
+    }
+
+    @Test func `an ignored settings patch rolls back a subscription without losing the snapshot`() async throws {
+        let core = ManagedTestCore()
+        try await self.withStubModel(process: core) { model in
+            let file = try #require(model.ensureConfigDirectoryAvailable()).appendingPathComponent("A.yaml")
+            let good = LocalConfigRevision(name: "A.yaml", data: Data(self.workingYAML.utf8))
+            try good.data.write(to: file)
+            try model.workingDirectoryManager.saveLastGoodConfig(good)
+            model.reloadConfigFileList()
+            model.currentMode = .direct
+            model.settingsAllowLan = true
+            model.settingsTCPConcurrent = true
+            model.remoteConfigSubscriptions["A.yaml"] = RemoteConfigSubscription(
+                urlString: "https://example.test/subscription.yaml")
+            DashboardStub.requests.withLock { $0.removeAll() }
+            DashboardStub.acceptReload.withLock { $0 = true }
+            DashboardStub.ignoredPatches.withLock { $0 = 2 }
+            defer {
+                DashboardStub.acceptReload.withLock { $0 = false }
+                DashboardStub.ignoredPatches.withLock { $0 = 0 }
+                DashboardStub.patches.withLock { $0.removeAll() }
+            }
+            await model.refreshRemoteConfigFile(named: "A.yaml")
+            #expect(model.remoteConfigMenuState(for: "A.yaml").phase == .reloadFailed)
+            #expect(try Data(contentsOf: file) == good.data)
+            #expect(try model.workingDirectoryManager.readLastGoodConfig() == good)
+            #expect(model.currentMode == .direct)
+            #expect(model.settingsAllowLan)
+            #expect(model.settingsTCPConcurrent)
+            #expect(core.launches.withLock { $0.isEmpty })
+            #expect(DashboardStub.requests.withLock { $0.filter { $0 == "PUT /configs" }.count } == 2)
+        }
+    }
+
+    @Test func `remote WebUI uses controller paths even without a download URL`() async throws {
+        try await self.withStubModel { model in
+            let machine = RemoteMachine(name: "Router", host: "router.test", port: 9093, secret: "test-secret")
+            model.remoteMachineStore.addMachine(machine)
+            model.remoteMachineStore.selectTarget(.remote(machine))
+            model.controller = machine.controllerAddress
+            model.controllerSecret = machine.secret
+            for (json, path) in [
+                (#"{"external-ui-name":"xd"}"#, "xd/"),
+                (#"{"external-ui":"/etc/mihomo"}"#, ""),
+                (#"{"external-ui-url":"https://download.test/ui.zip","external-ui-name":"/A B/"}"#, "A%20B/"),
+                (#"{"external-ui":"/etc/mihomo","external-ui-name":"../other"}"#, ""),
+            ] {
+                try model.applyRuntimeConfigSnapshot(JSONDecoder().decode(ConfigSnapshot.self, from: Data(json.utf8)))
+                #expect(model.controllerUIURL == "http://router.test:9093/ui/\(path)")
+            }
+        }
+    }
+
+    @Test func `remote WebUI discovers an unreported dashboard only on demand`() async throws {
+        try await self.withStubModel { model in
+            let machine = RemoteMachine(
+                name: "Router", host: "router.test", port: 9093, secret: "test-secret", useHTTPS: true)
+            model.remoteMachineStore.addMachine(machine)
+            model.remoteMachineStore.selectTarget(.remote(machine))
+            model.controller = machine.controllerAddress
+            model.controllerSecret = machine.secret
+            DashboardStub.requests.withLock { $0.removeAll() }
+            defer { DashboardStub.uiPages.withLock { $0.removeAll() } }
+            try model.applyRuntimeConfigSnapshot(JSONDecoder().decode(ConfigSnapshot.self, from: Data("{}".utf8)))
+            #expect(DashboardStub.requests.withLock { $0.isEmpty })
+
+            let root = "https://router.test:9093/ui/"
+            let app = #"<html><script type="module" src="./app.js"></script></html>"#
+            DashboardStub.uiPages.withLock { $0 = [root: #"<pre><a href="xd/">xd/</a></pre>"#, root + "xd/": app] }
+            #expect(await model.resolvedControllerWebUI()?.absoluteString == root + "xd/")
+            DashboardStub.uiPages.withLock { $0 = [root: app] }
+            #expect(await model.resolvedControllerWebUI()?.absoluteString == root)
+            DashboardStub.uiPages.withLock { $0 = [root: "<html><form>Login</form><script></script></html>"] }
+            #expect(await model.resolvedControllerWebUI()?.host == "metacubex.github.io")
+
+            let change = Task { @MainActor in model.remoteMachineStore.selectTarget(.local) }
+            let stale = await model.resolvedControllerWebUI()
+            await change.value
+            #expect(stale == nil)
+        }
+    }
+
+    @Test func `remote WebUI honors saved folder over polling and reads legacy machines`() async throws {
+        try await self.withStubModel { model in
+            let json = #"{"id":"6A197F14-11A8-4E5B-A700-F51657814E89","name":"Old","host":"router.test","port":9090,"useHTTPS":false}"#
+            var machine = try JSONDecoder().decode(RemoteMachine.self, from: Data(json.utf8))
+            #expect(machine.externalUIName == nil)
+            machine.externalUIName = "custom #1"
+            model.remoteMachineStore.addMachine(machine)
+            model.remoteMachineStore.selectTarget(.remote(machine))
+            model.controller = machine.controllerAddress
+            DashboardStub.requests.withLock { $0.removeAll() }
+            for response in ["{}", #"{"external-ui-name":"xd"}"#] {
+                try model.applyRuntimeConfigSnapshot(JSONDecoder().decode(
+                    ConfigSnapshot.self,
+                    from: Data(response.utf8)))
+                #expect(await model.resolvedControllerWebUI()?
+                    .absoluteString == "http://router.test:9090/ui/custom%20%231/")
+            }
+            #expect(DashboardStub.requests.withLock { $0.isEmpty })
+        }
+    }
+
+    @Test func `local WebUI preserves the file setting without remote discovery`() async throws {
+        try await self.withStubModel { model in
+            DashboardStub.requests.withLock { $0.removeAll() }
+            let config = self.workingYAML + "external-ui: ./ui\nexternal-ui-name: local\n"
+            model.applyLocalController(model.controller, config: Data(config.utf8))
+            try model.applyRuntimeConfigSnapshot(JSONDecoder().decode(ConfigSnapshot.self, from: Data("{}".utf8)))
+            #expect(await model.resolvedControllerWebUI()?.absoluteString == "http://127.0.0.1:9909/ui/local/")
+            model.applyLocalController(model.controller, config: Data(self.workingYAML.utf8))
+            #expect(await model.resolvedControllerWebUI()?.host == "metacubex.github.io")
+            #expect(DashboardStub.requests.withLock { $0.isEmpty })
+        }
+    }
+
     @Test func `invalid edits are archived and restored without stopping a healthy core`() async throws {
         let core = ManagedTestCore()
         core.stopImmediately()
@@ -567,6 +891,10 @@ struct DashboardTests {
 
     @Test func `cancelled and superseded operations leave no misleading status or logs`() async throws {
         try await self.withStubModel { model in
+            // Dashboard polls can recover from Failed independently of the local child.
+            let machine = RemoteMachine(name: "Router", host: "router.test")
+            model.remoteMachineStore.addMachine(machine)
+            model.remoteMachineStore.selectTarget(.remote(machine))
             model.apiStatus = .healthy
             let initialLogs = model.errorLogs
             await model.runRefresh(isDashboardRefresh: true) { throw URLError(.cancelled) }

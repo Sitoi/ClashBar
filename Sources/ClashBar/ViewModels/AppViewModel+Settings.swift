@@ -306,11 +306,32 @@ extension AppViewModel {
         let tun = await self.tunOverlayPatchBody(enabled: snapshot.tunEnabled)
         body["tun"] = .object(tun)
         try Task.checkCancellation()
-        guard target == self.remoteMachineStore.activeTarget, self.isRuntimeRunning else { return }
-        try await self.clientOrThrow().requestNoResponse(.patchConfigs(body: body.mapValues(\.jsonValue)))
-        guard target == self.remoteMachineStore.activeTarget else { return }
-        try await self.verifyTunRuntimeState(expectedEnabled: snapshot.tunEnabled)
-        guard target == self.remoteMachineStore.activeTarget else { return }
+        guard target == self.remoteMachineStore.activeTarget,
+              self.canUseController else { throw APIError.invalidResponse }
+        let client = try self.clientOrThrow()
+        for attempt in 0..<2 {
+            try await client.requestNoResponse(.patchConfigs(body: body.mapValues(\.jsonValue)))
+            let config: ConfigSnapshot = try await client.request(.getConfigs)
+            try Task.checkCancellation()
+            guard client === self.apiClient, target == self.remoteMachineStore.activeTarget, self.canUseController
+            else { throw APIError.invalidResponse }
+            if self.normalizeMode(config.mode) == snapshot.mode,
+               config.allowLan == snapshot.allowLan,
+               config.ipv6 == snapshot.ipv6,
+               config.tcpConcurrent == snapshot.tcpConcurrent,
+               (config.tunEnabled ?? false) == snapshot.tunEnabled
+            {
+                self.applyRuntimeConfigSnapshot(config)
+                break
+            }
+            guard attempt == 0 else {
+                throw NSError(domain: "ClashBar.Settings", code: 409, userInfo: [
+                    NSLocalizedDescriptionKey: self.tr("app.settings.error.restore_mismatch"),
+                ])
+            }
+            try await Task.sleep(for: .milliseconds(300))
+            guard client === self.apiClient, self.canUseController else { throw APIError.invalidResponse }
+        }
         self.currentMode = snapshot.mode
         self.settingsAllowLan = snapshot.allowLan
         self.settingsIPv6 = snapshot.ipv6

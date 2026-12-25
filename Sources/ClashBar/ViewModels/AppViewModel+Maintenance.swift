@@ -3,11 +3,14 @@ import Foundation
 @MainActor
 extension AppViewModel {
     func upgradeCore() async {
-        guard !self.isCoreUpgradeInFlight else { return }
+        guard self.canUseController, !self.isCoreActionProcessing, !self.isCoreSettingSyncing,
+              !self.isTunSyncing, !self.modeSwitchInFlight else { return }
 
         self.coreUpgradeFeedbackClearTask?.cancel()
         self.coreUpgradeFeedbackClearTask = nil
         self.coreUpgradeState = .running
+        self.settingsUpdateGeneration += 1
+        self.settingsErrorMessage = nil
 
         let settings = self.currentEditableSettingsSnapshot()
         let target = self.remoteMachineStore.activeTarget
@@ -16,7 +19,19 @@ extension AppViewModel {
             let response: CoreUpgradeResponse = try await self.clientOrThrow().request(.upgradeCore)
             let state = self.coreUpgradeState(from: response)
             if case .succeeded = state {
-                await self.restoreAfterCoreUpgrade(settings, target: target, previousVersion: previousVersion)
+                do {
+                    try await self.restoreAfterCoreUpgrade(settings, target: target, previousVersion: previousVersion)
+                } catch {
+                    let message = self.tr("app.settings.error.upgrade_restore", error.localizedDescription)
+                    self.settingsErrorMessage = message
+                    self.statusItemBanner = StatusItemBanner(
+                        symbolName: "exclamationmark.triangle.fill",
+                        title: self.tr("log.core_upgrade.restore_failed"),
+                        primaryDetail: error.localizedDescription,
+                        secondaryDetail: nil)
+                    self.applyCoreUpgradeState(.failed(message: message))
+                    return
+                }
             }
             self.applyCoreUpgradeState(state)
         } catch {
@@ -133,28 +148,29 @@ extension AppViewModel {
     private func restoreAfterCoreUpgrade(
         _ settings: EditableSettingsSnapshot,
         target: MachineTarget,
-        previousVersion: String) async
+        previousVersion: String) async throws
     {
-        // The upgrade response may arrive before the old controller exits.
+        // The old controller may still answer briefly after accepting the upgrade.
         let deadline = ContinuousClock.now + .seconds(30)
-        while !Task.isCancelled {
+        while ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(750))
+            guard target == self.remoteMachineStore.activeTarget, self.isRuntimeRunning else {
+                throw APIError.invalidResponse
+            }
             do {
-                try await Task.sleep(for: .milliseconds(750))
-                guard target == self.remoteMachineStore.activeTarget, self.isRuntimeRunning else { return }
                 let info: VersionInfo = try await self.clientOrThrow().request(.version)
-                guard target == self.remoteMachineStore.activeTarget else { return }
-                if info.version == previousVersion, ContinuousClock.now < deadline { continue }
+                guard target == self.remoteMachineStore.activeTarget else { throw CancellationError() }
+                if info.version == previousVersion { continue }
                 self.version = info.version
                 try await self.restoreCoreSettingsAfterUpdate(settings, target: target)
                 return
-            } catch {
-                if Task.isCancelled { return }
-                if error is URLError, ContinuousClock.now < deadline { continue }
-                self.appendLog(level: "error", message: self.tr(
-                    "app.settings.error.save_failed", "upgrade-overlay", error.localizedDescription))
-                return
+            } catch let error as URLError where error.code != .cancelled {
+                continue
+            } catch APIError.statusCode(502...504, _) {
+                continue
             }
         }
+        throw URLError(.timedOut)
     }
 
     private func coreUpgradeState(from response: CoreUpgradeResponse) -> CoreUpgradeState {

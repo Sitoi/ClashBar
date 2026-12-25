@@ -291,6 +291,7 @@ private struct RemoteMachineEditorView: TranslatingView {
     @State private var host = ""
     @State private var port = "9090"
     @State private var secret = ""
+    @State private var externalUIName = ""
     @State private var useHTTPS = false
     @FocusState private var isNameFocused: Bool
 
@@ -301,6 +302,8 @@ private struct RemoteMachineEditorView: TranslatingView {
 
     private var isFormValid: Bool {
         self.name.trimmedNonEmpty != nil && self.host.trimmedNonEmpty != nil && self.validPort != nil
+            && (self.externalUIName.trimmedNonEmpty == nil
+                || self.appViewModel.normalizedExternalUIName(self.externalUIName) != nil)
     }
 
     var body: some View {
@@ -317,6 +320,9 @@ private struct RemoteMachineEditorView: TranslatingView {
             }
             self.field(self.tr("ui.machine.field.secret"), symbol: "key") {
                 SecureField(self.tr("ui.machine.field.optional"), text: self.$secret)
+            }
+            self.field(self.tr("ui.machine.field.web_ui"), symbol: "safari") {
+                TextField(self.tr("ui.machine.field.web_ui_hint"), text: self.$externalUIName)
             }
             HStack {
                 self.controlRowLabel(symbol: "lock.shield", title: "HTTPS")
@@ -361,6 +367,7 @@ private struct RemoteMachineEditorView: TranslatingView {
                 self.port = "\(machine.port)"
                 self.secret = machine.secret ?? ""
                 self.useHTTPS = machine.useHTTPS
+                self.externalUIName = machine.externalUIName ?? ""
             } else {
                 self.isNameFocused = true
             }
@@ -398,7 +405,8 @@ private struct RemoteMachineEditorView: TranslatingView {
             host: host,
             port: port,
             secret: self.secret.trimmingCharacters(in: .whitespaces).nonEmpty,
-            useHTTPS: self.useHTTPS)
+            useHTTPS: self.useHTTPS,
+            externalUIName: self.appViewModel.normalizedExternalUIName(self.externalUIName))
 
         if self.mode.machine != nil {
             self.store.updateMachine(machine)

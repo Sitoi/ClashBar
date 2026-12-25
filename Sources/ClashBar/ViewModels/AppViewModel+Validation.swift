@@ -116,7 +116,8 @@ extension AppViewModel {
         self.applyExternalControllerFromConfig(address)
         self.applyControllerSecretFromConfig(self.parseYAMLScalarValue(forKey: "secret", fromConfigContent: raw))
         self.applyExternalUIConfiguration(
-            hasURL: self.parseYAMLScalarValue(forKey: "external-ui-url", fromConfigContent: raw) != nil,
+            enabled: self.parseYAMLScalarValue(forKey: "external-ui", fromConfigContent: raw) != nil
+                || self.parseYAMLScalarValue(forKey: "external-ui-url", fromConfigContent: raw) != nil,
             name: self.parseYAMLScalarValue(forKey: "external-ui-name", fromConfigContent: raw))
     }
 
@@ -130,9 +131,9 @@ extension AppViewModel {
         ensureAPIClient()
     }
 
-    func applyExternalUIConfiguration(hasURL: Bool, name: String?) {
-        self.hasConfiguredExternalUI = hasURL
-        self.configuredExternalUIName = hasURL ? self.normalizedExternalUIName(name) : nil
+    func applyExternalUIConfiguration(enabled: Bool, name: String?) {
+        self.configuredExternalUIName = self.normalizedExternalUIName(name)
+        self.hasConfiguredExternalUI = enabled || self.configuredExternalUIName != nil
         self.refreshControllerUIURL()
     }
 
@@ -203,7 +204,7 @@ extension AppViewModel {
         return trimmed
     }
 
-    private func normalizedExternalUIName(_ value: String?) -> String? {
+    func normalizedExternalUIName(_ value: String?) -> String? {
         guard var trimmed = value?.trimmedNonEmpty else { return nil }
 
         while trimmed.hasPrefix("/") {
@@ -213,6 +214,9 @@ extension AppViewModel {
             trimmed.removeLast()
         }
 
+        guard !trimmed.contains("\\"), !trimmed.contains("://"),
+              !trimmed.split(separator: "/").contains(where: { $0 == "." || $0 == ".." })
+        else { return nil }
         return trimmed.trimmedNonEmpty
     }
 

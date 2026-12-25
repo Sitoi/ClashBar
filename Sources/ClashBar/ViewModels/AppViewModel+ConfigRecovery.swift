@@ -102,6 +102,7 @@ extension AppViewModel {
         self.recordConfigWrite(to: file)
         guard reload, let previous else { return }
 
+        self.settingsUpdateGeneration += 1
         let settings = self.currentEditableSettingsSnapshot()
         var accepted = false
         do {

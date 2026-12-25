@@ -19,14 +19,18 @@ extension AppViewModel {
 
     func startCore(trigger: StartTrigger = .manual) async {
         guard !self.showsDashboard, !self.isCoreActionProcessing, !self.processManager.isRunning else { return }
-        if trigger == .manual { self.shouldResumeCoreAfterNetworkRecovery = false }
+        if trigger == .manual {
+            self.networkAutoStartTask?.cancel()
+            self.shouldResumeCoreAfterNetworkRecovery = false
+        }
         await self.launchSelectedCore(trigger: .start)
     }
 
     func stopCore(trigger: StopTrigger = .manual) async {
         guard !self.showsDashboard, !isCoreActionProcessing else { return }
         if trigger == .manual {
-            shouldResumeCoreAfterNetworkRecovery = false
+            self.networkAutoStartTask?.cancel()
+            self.shouldResumeCoreAfterNetworkRecovery = false
         }
         let recoverySnapshotBeforeStop = self.currentCoreFeatureRecoverySnapshot()
         coreActionState = .stopping
@@ -153,7 +157,21 @@ extension AppViewModel {
         }
         let controller = try self.localController(from: revision.data)
         let signature = ConfigFileSignature(url: file)
-        try await self.processManager.validateConfig(configPath: file.path)
+        do {
+            if trigger == .configSwitch {
+                // Validate immutable bytes so a truncate during mihomo -t cannot invalidate this read.
+                try await self.validateCandidate(revision.data, beside: file)
+            } else {
+                try await self.processManager.validateConfig(configPath: file.path)
+            }
+        } catch {
+            if trigger == .configSwitch {
+                try await Task.sleep(for: .milliseconds(750))
+                guard self.configService.isSelected(file), signature == ConfigFileSignature(url: file),
+                      (try? LocalConfigRevision(file: file)) == revision else { throw CancellationError() }
+            }
+            throw error
+        }
         let starting = trigger == .start
         var settings = self.overlayApplyingPendingCoreFeatureRecovery(overlay)
         if starting { settings = try await self.prepareTunOverlayForCoreStartup(settings) }
@@ -280,6 +298,8 @@ extension AppViewModel {
     }
 
     func cancelOwnedTasks() {
+        self.webUITask?.cancel()
+        self.webUITask = nil
         self.suspendLocalMonitoring()
         self.cancelDeferredEditableSettingsOverlaySync()
         self.cancelProviderRefresh(reason: "quit requested")
@@ -388,7 +408,9 @@ extension AppViewModel {
         await validateTunPermissionsOnStartup()
         await ensureTunStackOnStartupIfNeeded()
         await self.verifyTunAfterOverlayIfNeeded(overlay: settingsOverlay)
-        enqueueProviderRefresh(trigger: options.providerTrigger)
+        if !self.shouldResumeCoreAfterNetworkRecovery {
+            self.enqueueProviderRefresh(trigger: options.providerTrigger)
+        }
 
         if options.refreshProxyGroupsAfterBootstrap {
             await self.refreshProxyGroupsAfterRestart()
@@ -403,7 +425,7 @@ extension AppViewModel {
         await self.restoreCoreFeaturesAfterStartupIfNeeded()
         enforceNetworkManagedCorePolicyIfNeeded()
 
-        if options.autoTestGroupLatencies {
+        if options.autoTestGroupLatencies, !self.shouldResumeCoreAfterNetworkRecovery {
             self.startupLatencyTask?.cancel()
             self.startupLatencyTask = Task { [weak self] in
                 guard !Task.isCancelled else { return }
