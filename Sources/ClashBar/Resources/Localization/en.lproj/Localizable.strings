@@ -351,8 +351,10 @@
 "app.core.alert.start_failed.title" = "Core Start Failed";
 "app.core.alert.restart_failed.title" = "Core Restart Failed";
 "app.core.alert.process_terminated.title" = "Core Terminated Unexpectedly";
+"app.core.error.stop_failed" = "The local Mihomo process did not stop. Check its status and retry.";
 "app.core.error.controller_invalid" = "Invalid external-controller. Use an IP address or localhost and a port from 1 to 65535.";
-"app.core.error.controller_unavailable" = "The local controller port is in use or unavailable. Check external-controller and retry.";
+"app.core.error.controller_in_use" = "A service is listening on %@. Stop it or change external-controller and retry.";
+"app.core.error.controller_unavailable" = "Could not check the local controller at %@. %@ (system error %d)";
 "app.core.error.binary_not_found" = "No mihomo core was found. Copy an executable named \"mihomo\" to %@, then start ClashBar Core again.";
 "app.core.setup_required.title" = "Install Mihomo Core";
 "app.core.setup_required.message" = "This build does not bundle mihomo. Before first use, copy an executable named \"mihomo\" into:\n%@\n\nClashBar will load the core from that folder.";

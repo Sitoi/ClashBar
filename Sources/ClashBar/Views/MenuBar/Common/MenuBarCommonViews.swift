@@ -22,6 +22,7 @@ struct SeparatedForEach<Element: Identifiable, RowContent: View>: View {
 struct CompactSelectionMenuConfiguration<Option: Hashable & Identifiable> {
     let selection: Option
     let options: [Option]
+    let isActive: Bool
     let symbol: String
     let helpText: String
     let optionTitle: (Option) -> String
@@ -249,17 +250,20 @@ extension TranslatingView {
             detail = reason
         }
 
-        return HStack(spacing: T.space4) {
-            Circle()
-                .fill(self.machineStatusTint(status))
-                .frame(width: T.space6, height: T.space6)
-            ZStack(alignment: .trailing) {
-                Text(self.tr("ui.machine.status.failed")).hidden()
+        // Reserve the longest status while keeping the dot next to the current label.
+        return ZStack(alignment: .trailing) {
+            Text(self.tr("ui.machine.status.failed"))
+                .padding(.leading, T.space6 + T.space4)
+                .hidden()
+            HStack(spacing: T.space4) {
+                Circle()
+                    .fill(self.machineStatusTint(status))
+                    .frame(width: T.space6, height: T.space6)
                 Text(title)
             }
-            .font(.app(size: T.FontSize.caption, weight: .medium))
-            .foregroundStyle(self.nativeSecondaryLabel)
         }
+        .font(.app(size: T.FontSize.caption, weight: .medium))
+        .foregroundStyle(self.nativeSecondaryLabel)
         .fixedSize()
         .help(detail)
     }
@@ -318,7 +322,7 @@ extension View {
     }
 
     var nativeAccent: Color {
-        Color(nsColor: .controlAccentColor)
+        T.accent
     }
 
     var nativeInfo: Color {
@@ -343,10 +347,6 @@ extension View {
 
     var nativeIndigo: Color {
         Color(nsColor: .systemIndigo)
-    }
-
-    var nativePurple: Color {
-        Color(nsColor: .systemPurple)
     }
 
     var nativePrimaryLabel: Color {
@@ -441,7 +441,7 @@ extension View {
     func menuSectionHeader(
         _ title: String,
         symbol: String,
-        tint: Color = .blue,
+        tint: Color = T.accent,
         count: String? = nil,
         @ViewBuilder trailing: () -> some View = { EmptyView() }) -> some View
     {
@@ -527,46 +527,56 @@ extension View {
         @ViewBuilder filters: () -> some View,
         @ViewBuilder actions: () -> some View) -> some View
     {
-        VStack(spacing: T.space6) {
+        let trailingWidth: CGFloat = 60
+        return VStack(spacing: T.space4) {
             HStack(spacing: T.space8) {
                 MenuSearchField(placeholder: placeholder, text: search)
                     .frame(height: T.controlRowHeight)
                 self.fractionSummaryBadge(current: counts.total, total: counts.total)
+                    .fixedSize()
                     .hidden()
                     .overlay(alignment: .trailing) {
                         self.fractionSummaryBadge(current: counts.current, total: counts.total)
                     }
-                    .monospacedDigit()
-                    .frame(minWidth: 48, alignment: .trailing)
-                    .fixedSize()
+                    .frame(minWidth: trailingWidth, alignment: .trailing)
             }
-            HStack(spacing: T.space6) {
-                HStack(spacing: T.space6) { filters() }
+            HStack(spacing: T.space8) {
+                HStack(spacing: T.space4) { filters() }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                actions()
+                HStack(spacing: T.space4) { actions() }
+                    .frame(width: trailingWidth, alignment: .trailing)
             }
-            .frame(height: T.controlRowHeight)
+            .frame(height: T.listActionSize)
         }
-        .menuRowPadding(vertical: T.space2)
+        .padding(.horizontal, T.space4)
+        .padding(.top, T.space2)
     }
 
     func filterMenu(
         title: String,
-        symbol: String,
+        symbol: String?,
+        isActive: Bool,
         help: String,
         @ViewBuilder content: () -> some View) -> some View
     {
         Menu {
             content()
         } label: {
-            Label(title, systemImage: symbol)
-                .font(.app(size: T.FontSize.caption, weight: .medium))
-                .lineLimit(1)
+            Group {
+                if let symbol {
+                    Label(title, systemImage: symbol)
+                } else {
+                    Text(title)
+                }
+            }
+            .font(.app(size: T.FontSize.caption, weight: .medium))
+            .lineLimit(1)
         }
         .appBorderedButtonStyle()
         .controlSize(.small)
         .fillControlWidth()
-        .frame(width: 112)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .background(isActive ? T.accent.opacity(T.Opacity.tint) : .clear, in: .rect(cornerRadius: T.cornerRadius))
         .help(title == help ? title : "\(help) · \(title)")
     }
 
@@ -590,20 +600,13 @@ extension View {
     }
 
     func fractionSummaryBadge(current: Int, total: Int) -> some View {
-        HStack(spacing: T.space4) {
-            Text("\(current)")
-                .font(.app(size: T.FontSize.caption, weight: .bold))
-                .foregroundStyle(self.nativePrimaryLabel)
-            Text("/")
-                .font(.app(size: T.FontSize.caption, weight: .medium))
-                .foregroundStyle(self.nativeTertiaryLabel)
-            Text("\(total)")
-                .font(.app(size: T.FontSize.caption, weight: .medium))
-                .foregroundStyle(self.nativeSecondaryLabel)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-        .help("\(current) / \(total)")
+        let value = Text(verbatim: String(current)).fontWeight(.semibold).foregroundColor(self.nativePrimaryLabel)
+        return Text("\(value) / \(String(total))")
+            .foregroundStyle(self.nativeSecondaryLabel)
+            .font(.app(size: T.FontSize.caption).monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .help("\(current) / \(total)")
     }
 
     func compactAsyncIconButton(
@@ -637,6 +640,7 @@ extension View {
         label: String,
         role: ButtonRole? = nil,
         warning: Bool = false,
+        size: CGFloat = T.rowIconWidth,
         toneOverride: Color? = nil,
         selected: Bool = false,
         isLoading: Bool = false,
@@ -657,6 +661,7 @@ extension View {
             baseTint: selected ? self.nativeAccent : nil,
             role: role,
             isLoading: isLoading,
+            size: size,
             action: action)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -667,6 +672,7 @@ extension View {
         self.filterMenu(
             title: configuration.optionTitle(configuration.selection),
             symbol: configuration.symbol,
+            isActive: configuration.isActive,
             help: configuration.helpText)
         {
             ForEach(configuration.options) { option in
@@ -696,13 +702,8 @@ extension View {
 
     func latencyColor(_ value: Int?) -> Color {
         guard let value else { return self.nativeTertiaryLabel }
-        if value == 0 {
-            return self.nativeCritical.opacity(T.Opacity.solid)
-        }
-        if value <= 400 {
-            return self.nativePositive.opacity(T.Opacity.solid)
-        }
-        return self.nativeWarning.opacity(T.Opacity.solid)
+        if value == 0 { return T.criticalColor }
+        return value <= 400 ? T.positiveColor : T.warningColor
     }
 
     func nextHovered<V: Equatable>(current: V?, target: V, isHovering: Bool) -> V? {
@@ -733,6 +734,7 @@ private struct MenuSearchField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
+        field.font = .systemFont(ofSize: T.FontSize.callout)
         field.sendsSearchStringImmediately = true
         field.target = context.coordinator
         field.action = #selector(Coordinator.search(_:))

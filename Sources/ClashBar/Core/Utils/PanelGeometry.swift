@@ -99,8 +99,8 @@ struct PanelAnchorContext {
         }
         let panelHeight = min(max(40, preferredHeight), self.visibleFrame.height - (screenPadding * 2))
 
-        let rightAvailable = max(0, self.visibleFrame.maxX - hostWindowFrame.maxX)
-        let leftAvailable = max(0, hostWindowFrame.minX - self.visibleFrame.minX)
+        let rightAvailable = max(0, self.visibleFrame.maxX - screenPadding - hostWindowFrame.maxX + edgeOverlap)
+        let leftAvailable = max(0, hostWindowFrame.minX - self.visibleFrame.minX - screenPadding + edgeOverlap)
 
         let attachmentSide: PanelAttachmentSide = if rightAvailable >= panelWidth {
             .right

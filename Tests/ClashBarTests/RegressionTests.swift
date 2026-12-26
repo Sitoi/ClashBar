@@ -3,6 +3,71 @@ import Testing
 @testable import ClashBar
 
 struct RegressionTests {
+    @Test func `controller preflight tolerates delayed release without probing a free port`() throws {
+        var attempts = 0
+        try MihomoProcessManager.checkControllerPort(
+            "127.0.0.1:9090",
+            bindPort: { _ in
+                attempts += 1
+                return attempts < 3 ? EADDRINUSE : 0
+            },
+            probeListener: { _ in
+                Issue.record("Unexpected probe")
+                return 0
+            },
+            pause: { _ in })
+        #expect(attempts == 3)
+    }
+
+    @Test func `controller preflight distinguishes residual bindings from listeners`() throws {
+        for address in ["127.0.0.1:9090", "localhost:9090", "[::1]:9090"] {
+            var attempts = 0
+            try MihomoProcessManager.checkControllerPort(
+                address,
+                bindPort: { _ in
+                    attempts += 1
+                    return EADDRINUSE
+                },
+                probeListener: { _ in ECONNREFUSED },
+                pause: { _ in })
+            #expect(attempts == 4)
+        }
+    }
+
+    @Test func `controller preflight blocks listeners and inconclusive probes`() {
+        let address = "127.0.0.1:9090"
+        for code: Int32 in [0, ETIMEDOUT, EACCES] {
+            let failure = code == 0
+                ? LocalControllerError.portInUse(address)
+                : LocalControllerError.portCheckFailed(address, code)
+            #expect(throws: failure) {
+                try MihomoProcessManager.checkControllerPort(
+                    address,
+                    bindPort: { _ in EADDRINUSE },
+                    probeListener: { _ in code },
+                    pause: { _ in })
+            }
+        }
+    }
+
+    @Test func `controller preflight never probes external addresses or ignores system errors`() {
+        for (address, code) in [
+            ("0.0.0.0:9090", EADDRINUSE), ("[::]:9090", EADDRINUSE), ("192.0.2.1:9090", EADDRINUSE),
+            ("127.0.0.1:9090", EACCES), ("[::1]:9090", EADDRNOTAVAIL), ("127.0.0.1:9090", EMFILE),
+        ] {
+            #expect(throws: LocalControllerError.portCheckFailed(address, code)) {
+                try MihomoProcessManager.checkControllerPort(
+                    address,
+                    bindPort: { _ in code },
+                    probeListener: { _ in
+                        Issue.record("Unexpected probe")
+                        return ECONNREFUSED
+                    },
+                    pause: { _ in #expect(code == EADDRINUSE) })
+            }
+        }
+    }
+
     @Test func `controller paths encode individual names exactly once`() throws {
         let api = MihomoAPIService(controller: "127.0.0.1:9090", secret: nil)
         let name = "香港 01 / Tokyo + 50% #? 🇯🇵"
@@ -57,6 +122,30 @@ struct RegressionTests {
         #expect(idle.value == "0.00" && idle.unit == "KB/s")
         #expect(kilobytes.value == "1.50" && kilobytes.unit == "KB/s")
         #expect(megabytes.value == "1.00" && megabytes.unit == "MB/s")
+    }
+
+    @Test func `attached menu keeps the screen inset without covering the panel`() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1200, height: 850)
+        let host = CGRect(x: 500, y: 100, width: 388, height: 720)
+        let context = PanelAnchorContext(visibleFrame: screen, anchorFrameOnScreen: host, hostWindowFrame: host)
+        func placement(_ width: CGFloat) throws -> PanelPlacement {
+            try #require(context.sideAttachedPlacement(
+                contentSize: CGSize(width: width, height: 200),
+                preferredWidth: nil,
+                maximumHeight: nil,
+                screenPadding: MenuBarLayoutTokens.panelInset,
+                edgeOverlap: 1))
+        }
+
+        let short = try placement(220)
+        #expect(short.attachmentSide == .right)
+        #expect(short.frame.width == 220)
+        let medium = try placement(310)
+        #expect(medium.attachmentSide == .left)
+        #expect(medium.frame.width == 310)
+        let long = try placement(560)
+        #expect(long.frame.minX == MenuBarLayoutTokens.panelInset)
+        #expect(long.frame.maxX == host.minX + 1)
     }
 
     @Test @MainActor func `panel restores the requested height after the screen limit changes`() {

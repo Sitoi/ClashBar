@@ -224,10 +224,10 @@ struct MenuBarHeaderView: TranslatingView {
         }
 
         if !self.remoteMachineStore.machines.isEmpty {
-            self.menuSectionHeader(
+            self.attachedMenuHeading(
                 self.tr("ui.machine.remote_label"),
                 symbol: "network",
-                count: "\(self.remoteMachineStore.machines.count)")
+                count: self.remoteMachineStore.machines.count)
                 .padding(.top, self.appViewModel.isRemoteOnly ? 0 : T.space4)
         }
 
@@ -252,7 +252,9 @@ struct MenuBarHeaderView: TranslatingView {
                 .disabled(!status.isConnected && !isSelected)
         }
 
-        if !self.appViewModel.needsRemoteMachine { AttachedPopoverMenuDivider() }
+        if !self.appViewModel.isRemoteOnly || !self.remoteMachineStore.machines.isEmpty {
+            AttachedPopoverMenuDivider()
+        }
         AttachedPopoverMenuItem(
             title: self.tr("ui.machine.manage"),
             leadingSymbol: "slider.horizontal.3")

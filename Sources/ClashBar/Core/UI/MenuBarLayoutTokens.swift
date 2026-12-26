@@ -11,8 +11,19 @@ enum MenuBarLayoutTokens {
     static let space6: CGFloat = 6
     static let space8: CGFloat = 8
 
-    static let downloadColor = Color.blue
-    static let uploadColor = Color.mint
+    static let accent = displayColor(.controlAccentColor)
+    static let downloadColor = displayColor(.systemBlue)
+    static let uploadColor = displayColor(.systemMint)
+    static let positiveColor = displayColor(.systemGreen)
+    static let warningColor = displayColor(.systemOrange)
+    static let criticalColor = displayColor(.systemRed)
+
+    /// Mix toward the label color so highlights soften without losing contrast in dark mode.
+    private static func displayColor(_ color: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { _ in
+            color.blended(withFraction: 0.26, of: .secondaryLabelColor) ?? color
+        })
+    }
 
     static let stroke: CGFloat = 0.65
 
@@ -20,6 +31,8 @@ enum MenuBarLayoutTokens {
     static let cornerRadius: CGFloat = 6
 
     static let compactRowHeight: CGFloat = 20
+    static let listActionSize: CGFloat = 22
+    static let listAccessoryWidth: CGFloat = 72
     static let proxyGroupRowHeight: CGFloat = 23
     static let controlRowHeight: CGFloat = 26
     static let rowHeight: CGFloat = 34

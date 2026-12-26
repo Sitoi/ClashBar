@@ -290,6 +290,12 @@ final class MihomoAPIService: MihomoAPITransporting, @unchecked Sendable {
         return try self.decoder.decode(T.self, from: data)
     }
 
+    /// Startup checks own their retry deadline and must recheck the child between requests.
+    func requestOnce<T: Decodable>(_ endpoint: Endpoint) async throws -> T {
+        let data = try await self.send(endpoint, retry: false)
+        return try self.decoder.decode(T.self, from: data)
+    }
+
     func requestNoResponse(_ endpoint: Endpoint) async throws {
         _ = try await self.send(endpoint)
     }
@@ -301,10 +307,10 @@ final class MihomoAPIService: MihomoAPITransporting, @unchecked Sendable {
         return task
     }
 
-    private func send(_ endpoint: Endpoint) async throws -> Data {
+    private func send(_ endpoint: Endpoint, retry: Bool = true) async throws -> Data {
         var lastError: Error?
 
-        let maxAttempts = endpoint.method == .get ? 3 : 1
+        let maxAttempts = retry && endpoint.method == .get ? 3 : 1
         let session = self.session(for: endpoint)
 
         for attempt in 0..<maxAttempts {

@@ -52,9 +52,10 @@ extension MihomoControlling {
     }
 }
 
-enum LocalControllerError: Error {
+enum LocalControllerError: Error, Equatable {
     case invalidAddress
-    case unavailablePort
+    case portInUse(String)
+    case portCheckFailed(String, Int32)
     case stopFailed
 }
 
@@ -174,7 +175,9 @@ private final class ProcessOutputBox: @unchecked Sendable {
 }
 
 final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
-    private(set) var status: CoreLifecycleStatus = .stopped
+    private var lifecycleStatus: CoreLifecycleStatus = .stopped
+    var status: CoreLifecycleStatus { self.lock.withLock { self.lifecycleStatus } }
+
     private var process: Process?
     private var stdoutHandle: FileHandle?
     private var stderrHandle: FileHandle?
@@ -289,12 +292,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
             return .running(pid: runningPid)
         }
 
-        try self.checkControllerPort(controller)
-        self.lock.withLock {
-            self.intentionalStop = false
-            self.status = .starting
-        }
-
+        try Self.checkControllerPort(controller)
         let binary = try resolveMihomoBinary()
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: binary)
@@ -309,9 +307,6 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         let stderr = Pipe()
         proc.standardOutput = stdout
         proc.standardError = stderr
-        self.stdoutHandle = stdout.fileHandleForReading
-        self.stderrHandle = stderr.fileHandleForReading
-
         self.wireLogPipe(stdout.fileHandleForReading)
         self.wireLogPipe(stderr.fileHandleForReading)
 
@@ -321,11 +316,25 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
             self.handleProcessTermination(terminatedProcess, code: code)
         }
 
+        // Register before run so an immediate termination cannot be lost, and
+        // never publish a running PID over a termination already handled.
+        self.lock.withLock {
+            self.intentionalStop = false
+            self.lifecycleStatus = .starting
+            self.process = proc
+            self.stdoutHandle = stdout.fileHandleForReading
+            self.stderrHandle = stderr.fileHandleForReading
+        }
         do {
             try proc.run()
-            self.lock.withLock {
-                self.process = proc
-                self.status = .running(pid: proc.processIdentifier)
+            let started = self.lock.withLock {
+                guard self.process === proc, proc.isRunning else { return false }
+                self.lifecycleStatus = .running(pid: proc.processIdentifier)
+                return true
+            }
+            guard started else {
+                self.handleProcessTermination(proc, code: proc.terminationStatus)
+                return .stopped
             }
             let startMessage =
                 "[mihomo started] pid=\(proc.processIdentifier) " +
@@ -337,7 +346,8 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         } catch {
             let reason = "Failed to launch mihomo: \(error.localizedDescription)"
             self.lock.withLock {
-                self.status = .failed(reason: reason)
+                self.process = nil
+                self.lifecycleStatus = .failed(reason: reason)
                 self.intentionalStop = false
                 self.releasePipeHandlesLocked()
             }
@@ -361,7 +371,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
 
         guard let running else {
             self.lock.withLock {
-                self.status = .stopped
+                self.lifecycleStatus = .stopped
                 self.intentionalStop = false
                 self.releasePipeHandlesLocked()
             }
@@ -383,8 +393,18 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
 
         self.onLog?("[mihomo stop] force kill pid=\(running.processIdentifier)")
         _ = Darwin.kill(running.processIdentifier, SIGKILL)
-        guard self.waitForProcessExit(running, timeout: 1.0) else { return }
+        guard self.waitForProcessExit(running, timeout: 1.0) else {
+            self.lock.withLock {
+                if self.process === running { self.intentionalStop = false }
+            }
+            return
+        }
         self.handleProcessTermination(running, code: running.terminationStatus)
+    }
+
+    func stopImmediately() {
+        // App termination must also drain any launch already queued by startAsync.
+        self.lifecycleQueue.sync { self.stop() }
     }
 
     func stopAsync() async {
@@ -396,6 +416,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
     @discardableResult
     func restart(configPath: String, controller: String) throws -> CoreLifecycleStatus {
         self.stop()
+        guard !self.isRunning else { throw LocalControllerError.stopFailed }
         return try self.start(configPath: configPath, controller: controller)
     }
 
@@ -408,7 +429,12 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
 
     /// A second instance can keep running even when it failed to open its REST
     /// listener. Check locally before launch, without sending credentials to it.
-    private func checkControllerPort(_ controller: String) throws {
+    static func checkControllerPort(
+        _ controller: String,
+        bindPort: (addrinfo) -> Int32 = bindControllerPort,
+        probeListener: (addrinfo) -> Int32 = probeControllerListener,
+        pause: (useconds_t) -> Void = { usleep($0) }) throws
+    {
         guard let parts = URLComponents(string: "http://\(controller)"),
               let host = parts.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
               let port = parts.port, (1...65535).contains(port) else { throw LocalControllerError.invalidAddress }
@@ -422,12 +448,45 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
         }
         defer { freeaddrinfo(result) }
         let info = result.pointee
+        var code = bindPort(info)
+        // The lifecycle queue may reach this check just as the old child exits.
+        for delay: useconds_t in [50000, 100_000, 200_000] {
+            guard code == EADDRINUSE else { break }
+            pause(delay)
+            code = bindPort(info)
+        }
+        if code == 0 { return }
+
+        // A stale TCP binding can outlive its listener. Only an explicit refusal
+        // on the exact loopback endpoint permits trying the real core startup.
+        if code == EADDRINUSE, address == "127.0.0.1" || address == "::1" {
+            switch probeListener(info) {
+            case ECONNREFUSED: return
+            case 0: throw LocalControllerError.portInUse(controller)
+            case let failure: throw LocalControllerError.portCheckFailed(controller, failure)
+            }
+        }
+        throw LocalControllerError.portCheckFailed(controller, code)
+    }
+
+    private static func bindControllerPort(_ info: addrinfo) -> Int32 {
         let fd = socket(info.ai_family, SOCK_STREAM, 0)
-        guard fd >= 0 else { throw LocalControllerError.unavailablePort }
+        guard fd >= 0 else { return errno }
         defer { close(fd) }
         var reuse: Int32 = 1
-        _ = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout.size(ofValue: reuse)))
-        guard Darwin.bind(fd, info.ai_addr, info.ai_addrlen) == 0 else { throw LocalControllerError.unavailablePort }
+        guard setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout.size(ofValue: reuse))) == 0
+        else { return errno }
+        return Darwin.bind(fd, info.ai_addr, info.ai_addrlen) == 0 ? 0 : errno
+    }
+
+    private static func probeControllerListener(_ info: addrinfo) -> Int32 {
+        let fd = socket(info.ai_family, SOCK_STREAM, 0)
+        guard fd >= 0 else { return errno }
+        defer { close(fd) }
+        var timeout: Int32 = 1
+        let length = socklen_t(MemoryLayout.size(ofValue: timeout))
+        guard setsockopt(fd, IPPROTO_TCP, TCP_CONNECTIONTIMEOUT, &timeout, length) == 0 else { return errno }
+        return Darwin.connect(fd, info.ai_addr, info.ai_addrlen) == 0 ? 0 : errno
     }
 
     private func handleProcessTermination(_ terminatedProcess: Process, code: Int32) {
@@ -439,7 +498,7 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
             let intentional = self.intentionalStop
             self.intentionalStop = false
             self.process = nil
-            self.status = .stopped
+            self.lifecycleStatus = .stopped
             self.releasePipeHandlesLocked()
             return (true, intentional)
         }
@@ -455,8 +514,8 @@ final class MihomoProcessManager: MihomoControlling, @unchecked Sendable {
     }
 
     private func waitForProcessExit(_ process: Process, timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning, Date() < deadline {
+        let deadline = ContinuousClock.now + .seconds(timeout)
+        while process.isRunning, ContinuousClock.now < deadline {
             usleep(50000)
         }
         return !process.isRunning

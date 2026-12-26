@@ -20,7 +20,7 @@ struct RulesTabView: TranslatingView {
         let visibleRules = output.rules
         let providerLookup = output.providerLookup
 
-        return VStack(alignment: .leading, spacing: T.space8) {
+        return VStack(alignment: .leading, spacing: T.space4) {
             self.rulesControlCard
 
             VStack(spacing: 0) {
@@ -41,7 +41,7 @@ struct RulesTabView: TranslatingView {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .padding(.horizontal, T.space4)
-                .padding(.vertical, T.space6)
+                .padding(.vertical, T.space4)
                 .overlay(alignment: .bottom) { self.hairline.padding(.horizontal, T.space4) }
 
                 self.tabResults(
@@ -84,6 +84,7 @@ struct RulesTabView: TranslatingView {
             self.filterMenu(
                 title: self.tr(self.viewModel.typeFilter.titleKey),
                 symbol: "line.3.horizontal.decrease.circle",
+                isActive: self.viewModel.typeFilter != .all,
                 help: self.tr("ui.rule.stats.rules"))
             {
                 ForEach(RulesTypeFilter.allCases) { filter in
@@ -108,6 +109,7 @@ struct RulesTabView: TranslatingView {
         self.compactSelectionMenu(.init(
             selection: self.viewModel.policyFilter,
             options: self.viewModel.output.policyOptions,
+            isActive: !self.viewModel.policyFilter.isAll,
             symbol: "arrow.triangle.branch",
             helpText: self.tr("ui.rules.filter.policy"),
             optionTitle: { $0.isAll ? self.tr("ui.rules.policy.all") : $0.name },
@@ -119,7 +121,8 @@ struct RulesTabView: TranslatingView {
         return self.compactTopIcon(
             grouped ? "rectangle.3.group.fill" : "list.bullet",
             label: self.tr("ui.rules.group.toggle"),
-            toneOverride: nativeInfo,
+            size: T.listActionSize,
+            toneOverride: T.accent,
             selected: grouped)
         {
             self.viewModel.groupByPolicy.toggle()
@@ -211,14 +214,17 @@ struct RulesTabView: TranslatingView {
                 .font(.app(size: T.FontSize.callout, weight: .semibold).monospacedDigit())
                 .foregroundStyle(nativePrimaryLabel)
         }
-        .padding(.vertical, T.space2)
+        .lineLimit(1)
+        .minimumScaleFactor(T.minimumScale)
+        .frame(width: T.listAccessoryWidth)
     }
 
     var rulesRefreshButton: some View {
         self.compactTopIcon(
             "arrow.clockwise",
             label: self.tr("ui.action.refresh"),
-            toneOverride: nativeInfo,
+            size: T.listActionSize,
+            toneOverride: T.accent,
             isLoading: self.proxyStore.isRuleProvidersRefreshing)
         {
             await self.appViewModel.refreshRuleProviders()
@@ -294,7 +300,7 @@ struct RulesTabView: TranslatingView {
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, T.space4)
-        .frame(height: T.rowHeight + T.space8)
+        .frame(height: T.rowHeight + T.space4)
         .background(nativeHoverRowBackground(hovered))
         .onHover { self.hoveredRuleKey = self.nextHovered(
             current: self.hoveredRuleKey, target: rowKey, isHovering: $0) }
@@ -303,15 +309,15 @@ struct RulesTabView: TranslatingView {
     func ruleTypeIcon(for type: String) -> (symbol: String, color: Color) {
         let lower = type.lowercased()
         if lower.contains("ipcidr") {
-            return ("globe.americas.fill", nativeInfo.opacity(T.Opacity.solid))
+            return ("globe.americas.fill", T.downloadColor)
         }
         if lower.contains("domain") || lower.contains("suffix") || lower.contains("keyword") {
-            return ("network", nativeTeal.opacity(T.Opacity.solid))
+            return ("network", T.accent)
         }
         if lower.contains("ruleset") || lower.contains("rule-set") {
-            return ("list.bullet.rectangle.fill", nativeWarning.opacity(T.Opacity.solid))
+            return ("list.bullet.rectangle.fill", T.uploadColor)
         }
-        return ("circle.grid.2x2.fill", nativeIndigo.opacity(T.Opacity.solid))
+        return ("circle.grid.2x2.fill", nativeSecondaryLabel)
     }
 
     func rulePolicyBadge(for policy: String) -> (symbol: String?, color: Color) {

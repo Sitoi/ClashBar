@@ -20,7 +20,8 @@ extension AppViewModel {
     }
 
     func handleUnexpectedCoreExit(_ code: Int32) {
-        guard !self.showsDashboard, !self.processManager.isRunning else { return }
+        guard !self.showsDashboard, !self.processManager.isRunning,
+              self.statusText == "Running" || self.statusText == "Starting" else { return }
         let message = self.tr("log.process.terminated", code)
         self.markLaunchFailure(message)
         self.appendLog(level: "error", message: message)
@@ -156,8 +157,12 @@ extension AppViewModel {
         if let error = error as? LocalControllerError {
             switch error {
             case .invalidAddress: return self.tr("app.core.error.controller_invalid")
-            case .unavailablePort: return self.tr("app.core.error.controller_unavailable")
-            case .stopFailed: return self.tr("app.remote.local_stop_failed")
+            case let .portInUse(address):
+                return self.tr("app.core.error.controller_in_use", address)
+            case let .portCheckFailed(address, code):
+                let detail = NSError(domain: NSPOSIXErrorDomain, code: Int(code)).localizedDescription
+                return self.tr("app.core.error.controller_unavailable", address, detail, code)
+            case .stopFailed: return self.tr("app.core.error.stop_failed")
             }
         }
         if let binaryResolutionError = error as? MihomoBinaryResolutionError {

@@ -353,8 +353,10 @@
 "app.core.alert.start_failed.title" = "启动内核失败";
 "app.core.alert.restart_failed.title" = "重启内核失败";
 "app.core.alert.process_terminated.title" = "内核异常退出";
+"app.core.error.stop_failed" = "本机 Mihomo 进程未能退出。请确认进程状态后重试。";
 "app.core.error.controller_invalid" = "控制地址 external-controller 无效。请填写 IP 地址或 localhost，并指定 1 到 65535 之间的端口。";
-"app.core.error.controller_unavailable" = "本地控制端口已被占用或不可用。请检查 external-controller 后重试。";
+"app.core.error.controller_in_use" = "已有服务正在监听 %@。请先停止该服务，或修改 external-controller 后重试。";
+"app.core.error.controller_unavailable" = "无法检查本地控制地址 %@。%@（系统错误 %d）";
 "app.core.error.binary_not_found" = "当前版本未内置 mihomo。请先将名为“mihomo”的可执行文件复制到以下目录，再重新启动 ClashBar Core：\n%@";
 "app.core.setup_required.title" = "安装 Mihomo 内核";
 "app.core.setup_required.message" = "当前版本不内置 mihomo。首次使用前，请将名为“mihomo”的可执行文件复制到以下目录：\n%@\n\nClashBar 之后会从该目录读取内核。";

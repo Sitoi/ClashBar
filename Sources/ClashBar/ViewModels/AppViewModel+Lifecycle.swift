@@ -43,12 +43,18 @@ extension AppViewModel {
         cancelProviderRefresh(reason: "stop requested")
         await self.processManager.stop()
         guard !self.processManager.isRunning else {
-            self.appendLog(level: "error", message: self.tr("app.remote.local_stop_failed"))
+            self.appendLog(level: "error", message: self.tr("app.core.error.stop_failed"))
             return
         }
+        self.finishCoreStop()
+    }
+
+    private func finishCoreStop() {
         self.clearStoppedCoreState()
-        statusText = "Stopped"
-        apiStatus = .unknown
+        self.preserveLocalSettingsOnNextSync = false
+        self.startupErrorMessage = nil
+        self.statusText = "Stopped"
+        self.apiStatus = .unknown
     }
 
     func restartCore(trigger: ProviderRefreshTrigger = .restart) async {
@@ -82,7 +88,10 @@ extension AppViewModel {
             self.appendLog(
                 level: "error",
                 message: self.tr("log.config.apply_failed", file.lastPathComponent, reason))
-            if let attempted, !(error is MihomoBinaryResolutionError) {
+            // Only an already verified original child may stand in for a rollback.
+            if let attempted, !(error is MihomoBinaryResolutionError),
+               !self.processManager.isRunning || self.canUseController
+            {
                 do {
                     if let previous = try await self.recoverableConfig(after: attempted) {
                         if !self.processManager.isRunning {
@@ -128,7 +137,7 @@ extension AppViewModel {
 
     func markLaunchFailure(_ message: String) {
         self.preserveLocalSettingsOnNextSync = false
-        guard !self.processManager.isRunning else { return }
+        guard !self.canUseController else { return }
         self.clearStoppedCoreState()
         self.statusText = "Failed"
         self.apiStatus = .failed
@@ -179,7 +188,6 @@ extension AppViewModel {
         guard self.configService.isSelected(file), signature.isStable(at: file),
               try Data(contentsOf: file) == revision.data else { throw CancellationError() }
 
-        self.preserveLocalSettingsOnNextSync = true
         self.cancelProviderRefresh(reason: "restart requested")
         if self.processManager.isRunning {
             await self.prepareCoreFeatureRecoveryBeforeCoreTransition(
@@ -193,15 +201,27 @@ extension AppViewModel {
         self.cancelPolling()
         self.apiClient = nil
         if trigger == .configSwitch { self.clearProxyPresentation() }
+        self.preserveLocalSettingsOnNextSync = true
         self.statusText = "Starting"
+        defer {
+            if Task.isCancelled, self.statusText == "Starting" {
+                if self.processManager.isRunning {
+                    self.markLaunchFailure(self.coreErrorMessage(LocalControllerError.stopFailed))
+                } else {
+                    self.finishCoreStop()
+                }
+            }
+        }
         self.applyLocalController(controller, config: revision.data)
-        _ = try await self.processManager.start(configPath: file.path, controller: controller)
+        let result = try await self.processManager.start(configPath: file.path, controller: controller)
+        guard case .running = result else { throw APIError.invalidResponse }
 
         do {
             // Process.run() only confirms that the executable was spawned.
             try await self.waitForLocalController()
         } catch {
             await self.processManager.stop()
+            guard !self.processManager.isRunning else { throw LocalControllerError.stopFailed }
             if error.isRequestCancellation, !Task.isCancelled { throw APIError.invalidResponse }
             throw error
         }
@@ -214,7 +234,7 @@ extension AppViewModel {
                 refreshSystemProxyBeforeOverlay: starting,
                 refreshSystemProxyAfterBootstrap: !starting,
                 autoTestGroupLatencies: starting))
-        guard self.processManager.isRunning else { throw APIError.invalidResponse }
+        guard self.canUseController else { throw APIError.invalidResponse }
         self.rememberRunningConfig(revision, at: file)
     }
 
@@ -225,16 +245,33 @@ extension AppViewModel {
             session: self.apiSession)
         let deadline = ContinuousClock.now + .seconds(8)
         while self.processManager.isRunning {
+            try Task.checkCancellation()
             do {
-                let _: VersionInfo = try await client.request(.version)
-                let _: ConfigSnapshot = try await client.request(.getConfigs)
-                guard self.processManager.isRunning, !self.showsDashboard else { throw APIError.invalidResponse }
+                let version: VersionInfo = try await client.requestOnce(.version)
+                guard version.version.trimmedNonEmpty != nil, self.processManager.isRunning else {
+                    throw APIError.invalidResponse
+                }
+                try Task.checkCancellation()
+                let config: ConfigSnapshot = try await client.requestOnce(.getConfigs)
+                try Task.checkCancellation()
+                guard config.mode.trimmedNonEmpty != nil, self.processManager.isRunning, !self.showsDashboard else {
+                    throw APIError.invalidResponse
+                }
                 self.apiClient = client
                 return
-            } catch let error as URLError {
-                guard [.cannotConnectToHost, .networkConnectionLost].contains(error.code),
-                      ContinuousClock.now < deadline else { throw error }
+            } catch {
+                guard self.processManager.isRunning, ContinuousClock.now < deadline else { throw error }
+                switch error {
+                case let urlError as URLError where [.cannotConnectToHost, .networkConnectionLost, .timedOut]
+                    .contains(urlError.code):
+                    break
+                case APIError.statusCode(502...504, _):
+                    break
+                default:
+                    throw error
+                }
                 try await Task.sleep(for: .milliseconds(250))
+                guard ContinuousClock.now < deadline else { throw error }
             }
         }
         throw APIError.invalidResponse
@@ -279,9 +316,7 @@ extension AppViewModel {
         } ?? false
         self.defaults.set(cleared, forKey: self.systemProxyEnabledOnQuitKey)
         self.managedSystemProxy = nil
-        if processManager.isRunning {
-            self.processManager.stopImmediately()
-        }
+        self.processManager.stopImmediately()
     }
 
     func suspendLocalMonitoring() {
@@ -374,6 +409,7 @@ extension AppViewModel {
 
     func refreshProxyGroupsAfterRestart() async {
         for _ in 0..<8 {
+            guard self.canUseController, !Task.isCancelled else { return }
             await refreshProxyGroups()
             if apiStatus == .healthy {
                 return
@@ -401,10 +437,12 @@ extension AppViewModel {
         ensureAPIClient()
         startPolling()
         await refreshFromAPI(includeSlowCalls: true)
+        guard self.canUseController else { return }
 
         await self.syncEditableSettingsOverlayForCoreBootstrap(
             settingsOverlay,
             syncingKey: options.overlaySyncingKey)
+        guard self.canUseController else { return }
         await validateTunPermissionsOnStartup()
         await ensureTunStackOnStartupIfNeeded()
         await self.verifyTunAfterOverlayIfNeeded(overlay: settingsOverlay)
@@ -416,7 +454,9 @@ extension AppViewModel {
             await self.refreshProxyGroupsAfterRestart()
         }
 
+        guard self.canUseController else { return }
         await self.restoreLocalSelectionsIfNeeded()
+        guard self.canUseController else { return }
         scheduleSystemProxyStartupPostflight(
             refreshStatusBeforeOverlay: options.refreshSystemProxyBeforeOverlay,
             refreshStatusAfterBootstrap: options.refreshSystemProxyAfterBootstrap)

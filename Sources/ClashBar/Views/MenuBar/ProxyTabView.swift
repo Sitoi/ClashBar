@@ -173,7 +173,7 @@ struct ProxyTabView: TranslatingView {
         let failed = phase == .failed || phase == .reloadFailed
 
         return self.compactAsyncIconButton(
-            symbol: "arrow.clockwise",
+            symbol: failed ? "exclamationmark.triangle.fill" : "arrow.clockwise",
             label: label,
             tint: failed ? self.nativeCritical : self.nativeAccent,
             baseTint: failed ? self.nativeCritical : self.nativeSecondaryLabel,
@@ -259,20 +259,20 @@ struct ProxyTabView: TranslatingView {
         let remoteContexts = contexts.filter(\.isRemote)
 
         if !localContexts.isEmpty {
-            self.menuSectionHeader(
+            self.attachedMenuHeading(
                 self.tr("ui.quick.configs.local_section"),
-                symbol: "folder",
-                count: "\(localContexts.count)")
+                symbol: "folder.fill",
+                count: localContexts.count)
             ForEach(localContexts) { context in
                 self.configMenuItem(for: context, dismiss: dismiss)
             }
         }
 
         if !remoteContexts.isEmpty {
-            self.menuSectionHeader(
+            self.attachedMenuHeading(
                 self.tr("ui.quick.configs.remote_section"),
-                symbol: "cloud",
-                count: "\(remoteContexts.count)")
+                symbol: "icloud.fill",
+                count: remoteContexts.count)
                 .padding(.top, localContexts.isEmpty ? 0 : T.space4)
             ForEach(remoteContexts) { context in
                 self.configMenuItem(for: context, dismiss: dismiss)
@@ -356,7 +356,7 @@ struct ProxyTabView: TranslatingView {
                     self.quickRowContent(
                         title: self.tr("ui.quick.switch_config"),
                         symbol: "doc.text",
-                        tint: .blue)
+                        tint: self.nativeSecondaryLabel)
                     {
                         HStack(spacing: T.space2) {
                             Text(self.appViewModel.selectedConfigName)
@@ -565,7 +565,7 @@ struct ProxyTabView: TranslatingView {
         self.quickRowContent(
             title: self.tr("ui.quick.tun_mode"),
             symbol: "shield.lefthalf.filled",
-            tint: .indigo,
+            tint: self.nativeSecondaryLabel,
             trailingFitsContent: true)
         {
             HStack(spacing: T.space4) {

@@ -11,7 +11,7 @@ private struct QuotaProgressStyle: ProgressViewStyle {
             .fill(self.tint.opacity(0.12))
             .overlay(alignment: .leading) {
                 GeometryReader { proxy in
-                    Capsule().fill(self.tint)
+                    Capsule().fill(self.tint.opacity(0.78))
                         .frame(width: proxy.size.width * (configuration.fractionCompleted ?? 0))
                 }
             }
@@ -27,7 +27,6 @@ extension ProxyTabView {
             self.menuSectionHeader(
                 tr("ui.section.proxy_providers"),
                 symbol: "externaldrive.fill",
-                tint: .indigo,
                 count: "\(providerCount)")
             {
                 let label = tr(isProxyProvidersCollapsed ? "ui.action.expand" : "ui.action.collapse")
@@ -72,7 +71,7 @@ extension ProxyTabView {
             return min(max(Double(used) / Double(total), 0), 1)
         }()
         let quotaWarning: Color? = if let usedRatio, usedRatio >= 0.75 {
-            usedRatio >= 0.9 ? self.nativeCritical : self.nativeWarning
+            usedRatio >= 0.9 ? T.criticalColor : T.warningColor
         } else {
             nil
         }
@@ -279,16 +278,6 @@ extension ProxyTabView {
         }
     }
 
-    private func groupSymbol(_ group: ProxyGroup) -> String {
-        switch group.type?.lowercased() {
-        case "urltest", "url-test": "bolt"
-        case "fallback": "arrow.triangle.swap"
-        case "loadbalance", "load-balance": "arrow.triangle.branch"
-        case "relay": "link"
-        default: "circle.grid.2x2"
-        }
-    }
-
     func proxyGroupInlineRow(_ group: ProxyGroup) -> some View {
         let currentNode = group.now ?? tr("ui.common.na")
         let delaySamples = appViewModel.delaySamples(
@@ -302,15 +291,11 @@ extension ProxyTabView {
             fallbackToGroupHistory: true)
         let iconURL = self.proxyGroupIconURL(group)
 
-        return AttachedPopoverMenu { isHovered in
+        // The side panel clamps this menu to the anchor screen's visible frame.
+        return AttachedPopoverMenu(maxHeight: .infinity) { isHovered in
             HStack(spacing: T.space6) {
                 if let iconURL {
                     self.proxyGroupLeadingIcon(iconURL)
-                } else {
-                    Image(systemName: self.groupSymbol(group))
-                        .font(.app(size: T.FontSize.callout, weight: .medium))
-                        .foregroundStyle(isHovered ? self.nativeAccent : self.nativeSecondaryLabel)
-                        .frame(width: T.rowIconWidth)
                 }
 
                 Text(group.name)
@@ -332,7 +317,7 @@ extension ProxyTabView {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .help(currentNode)
 
-                Group {
+                HStack(spacing: T.space2) {
                     if delayValue != nil {
                         delayBadge(
                             samples: delaySamples,
@@ -345,15 +330,15 @@ extension ProxyTabView {
                             .lineLimit(1)
                             .minimumScaleFactor(T.minimumScale)
                     }
-                }
-                .frame(width: NodeMenuSnapshot.delayWidth, alignment: .trailing)
 
-                self.providerActionButton(
-                    .healthcheck,
-                    isLoading: proxyStore.groupLatencyLoading.contains(group.name))
-                {
-                    await appViewModel.refreshGroupLatency(group)
+                    self.providerActionButton(
+                        .healthcheck,
+                        isLoading: proxyStore.groupLatencyLoading.contains(group.name))
+                    {
+                        await appViewModel.refreshGroupLatency(group)
+                    }
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
             .frame(height: T.proxyGroupRowHeight)
             .padding(.horizontal, T.space4)
@@ -369,20 +354,19 @@ extension ProxyTabView {
             types: proxyStore.proxyNodeTypes,
             emptyText: tr("ui.common.na"))
         { count in
-            self.menuSectionHeader(group.name, count: "\(count)") {
+            self.menuSectionHeader(group.name, count: nil) {
                 if let iconURL = self.proxyGroupIconURL(group) {
                     self.proxyGroupLeadingIcon(iconURL)
-                } else {
-                    Image(systemName: "point.3.connected.trianglepath.dotted")
-                        .font(.app(size: T.FontSize.body, weight: .semibold))
-                        .foregroundStyle(self.nativeAccent)
                 }
             } trailing: {
-                self.providerActionButton(
-                    .healthcheck,
-                    isLoading: proxyStore.groupLatencyLoading.contains(group.name))
-                {
-                    await appViewModel.refreshGroupLatency(group)
+                HStack(spacing: T.space4) {
+                    self.attachedMenuCount(count)
+                    self.providerActionButton(
+                        .healthcheck,
+                        isLoading: proxyStore.groupLatencyLoading.contains(group.name))
+                    {
+                        await appViewModel.refreshGroupLatency(group)
+                    }
                 }
             }
         } row: { node in
@@ -408,13 +392,14 @@ extension ProxyTabView {
     private func nodeStatus(group: String, node: String) -> some View {
         let samples = appViewModel.delaySamples(group: group, node: node)
         let delay = appViewModel.delayText(group: group, node: node)
-        return HStack(spacing: T.space4) {
+        return HStack(spacing: T.space8) {
             if let type = proxyStore.proxyNodeTypes[node].trimmedNonEmpty {
                 Text(type)
                     .font(.app(size: T.FontSize.caption))
                     .foregroundStyle(self.nativeSecondaryLabel)
                     .lineLimit(1)
                     .minimumScaleFactor(T.minimumScale)
+                    .help(type)
                     .frame(maxWidth: NodeMenuSnapshot.typeLimit, alignment: .trailing)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -431,11 +416,11 @@ extension ProxyTabView {
             .frame(width: NodeMenuSnapshot.delayWidth, alignment: .trailing)
             .monospacedDigit()
         }
-        .layoutPriority(1)
     }
 
     func proxyGroupLeadingIcon(_ iconURL: URL) -> some View {
         ProxyGroupIconView(url: iconURL)
+            .environment(\.proxyGroupIconCache, self.appViewModel.proxyGroupIconCache)
             .frame(
                 width: T.rowIconWidth,
                 height: T.rowIconWidth,
@@ -504,7 +489,7 @@ private final class NodeMenuSnapshot: ObservableObject {
                 let typeWidth = typeWidths[type] ??
                     ceil((type as NSString).size(withAttributes: [.font: typeFont]).width)
                 typeWidths[type] = typeWidth
-                width += T.space4 + min(typeWidth, Self.typeLimit)
+                width += T.space8 + min(typeWidth, Self.typeLimit)
             }
             widest = max(widest, width)
         }
@@ -548,6 +533,7 @@ struct FrozenPopoverNodesList<Header: View, Row: View>: View {
                 }
             }
             .frame(idealWidth: self.snapshot.rowWidth)
+            .frame(height: CGFloat(self.snapshot.nodes.count) * T.proxyGroupRowHeight)
         }
     }
 }
@@ -567,7 +553,7 @@ extension View {
                 .lineLimit(1)
                 .minimumScaleFactor(T.minimumScale)
                 .monospacedDigit()
-                .frame(width: showsHistory ? 34 : 44, alignment: .trailing)
+                .frame(minWidth: showsHistory ? 22 : 36, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(fallbackText)

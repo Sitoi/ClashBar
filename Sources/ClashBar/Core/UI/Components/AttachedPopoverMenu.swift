@@ -139,9 +139,10 @@ struct AttachedMenuSurface<Content: View>: View {
             }
         }
         .scrollIndicators(.hidden)
-        .padding(T.space6)
+        .padding(.horizontal, T.panelInset)
+        .padding(.vertical, T.space6)
         .frame(
-            minWidth: self.width ?? 208,
+            minWidth: self.width ?? 168,
             idealWidth: self.width,
             maxWidth: self.width ?? 560,
             maxHeight: self.maxHeight ?? 480)
@@ -196,25 +197,26 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
             } else {
                 self.rowLabel.accessibilityElement(children: .combine)
             }
-            self.control
+            self.control.fixedSize()
         }
         .padding(.horizontal, T.space4)
         .background(
-            RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
-                .fill(self.nativeRowFill(active: self.selected, hovered: self.isHovered && self.isEnabled)))
+            self.nativeRowFill(active: self.selected, hovered: self.isHovered && self.isEnabled),
+            in: .rect(cornerRadius: T.cornerRadius))
         .onHover { self.isHovered = $0 }
     }
 
     private var rowLabel: some View {
         HStack(spacing: T.space6) {
-            Image(systemName: self.selected ? "checkmark" : self.leadingSymbol ?? "checkmark")
-                .font(.app(size: T.FontSize.callout, weight: self.selected ? .bold : .medium))
+            Image(systemName: self.selected ? "checkmark.circle.fill" : self.leadingSymbol ?? "checkmark")
+                .font(.app(size: self.selected ? T.FontSize.body : T.FontSize.callout, weight: .medium))
+                .symbolRenderingMode(.monochrome)
                 .foregroundStyle(self.selected ? self.nativeAccent : self.nativeSecondaryLabel)
                 .opacity(self.selected || self.leadingSymbol != nil ? 1 : 0)
                 .frame(width: T.rowIconWidth)
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: T.space1) {
+            VStack(alignment: .leading, spacing: T.space2) {
                 Text(self.title)
                     .font(.app(size: T.FontSize.body, weight: self.selected ? .semibold : .regular))
                     .foregroundStyle(self.isEnabled ? self.nativePrimaryLabel : self.nativeSecondaryLabel)
@@ -222,7 +224,6 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
                 if let subtitle {
                     Text(subtitle)
                         .font(.app(size: T.FontSize.caption))
-                        .monospacedDigit()
                         .foregroundStyle(self.nativeSecondaryLabel)
                 }
             }
@@ -231,19 +232,33 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .help([self.title, self.subtitle].compactMap(\.self).joined(separator: "\n"))
 
-            self.status
+            self.status.layoutPriority(1)
         }
-        .padding(.vertical, self.subtitle == nil ? 0 : T.space2)
+        .padding(.vertical, self.subtitle == nil ? 0 : T.space4)
         .frame(minHeight: T.proxyGroupRowHeight)
         .contentShape(Rectangle())
     }
 }
 
+extension View {
+    func attachedMenuHeading(_ title: String, symbol: String, count: Int) -> some View {
+        self.menuSectionHeader(title, symbol: symbol, tint: self.nativeAccent) {
+            self.attachedMenuCount(count)
+        }
+    }
+
+    func attachedMenuCount(_ count: Int) -> some View {
+        Text("\(count)")
+            .font(.app(size: T.FontSize.callout, weight: .medium))
+            .foregroundStyle(self.nativeSecondaryLabel)
+            .fixedSize()
+    }
+}
+
 struct AttachedPopoverMenuDivider: View {
     var body: some View {
-        Divider()
-            .padding(.horizontal, T.space4)
-            .padding(.vertical, T.space2)
+        self.rowSeparator
+            .padding(.vertical, T.space4)
     }
 }
 
@@ -386,7 +401,7 @@ private struct SideAttachedPopoverHost<Content: View>: NSViewRepresentable {
                       contentSize: fitting,
                       preferredWidth: self.width,
                       maximumHeight: self.maxHeight,
-                      screenPadding: 6,
+                      screenPadding: T.panelInset,
                       edgeOverlap: self.edgeOverlap)
             else {
                 return

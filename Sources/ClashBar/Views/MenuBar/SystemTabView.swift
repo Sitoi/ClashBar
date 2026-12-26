@@ -413,8 +413,7 @@ struct SystemTabView: TranslatingView {
                 VStack(spacing: 0) {
                     self.menuSectionHeader(
                         self.tr("ui.section.core_settings"),
-                        symbol: "gearshape.2",
-                        tint: .indigo)
+                        symbol: "gearshape.2")
                     ForEach(coreToggleItems, id: \.id) { item in
                         self.settingsToggleRow(
                             item.title,
@@ -427,8 +426,7 @@ struct SystemTabView: TranslatingView {
                 VStack(spacing: 0) {
                     self.menuSectionHeader(
                         self.tr("ui.section.proxy_ports"),
-                        symbol: "point.3.connected.trianglepath.dotted",
-                        tint: .teal)
+                        symbol: "point.3.connected.trianglepath.dotted")
 
                     VStack(alignment: .leading, spacing: SettingsLayout.portSpacing) {
                         ForEach(proxyPortFields, id: \.titleKey) { item in
@@ -446,8 +444,7 @@ struct SystemTabView: TranslatingView {
                 VStack(spacing: 0) {
                     self.menuSectionHeader(
                         self.tr("ui.section.maintenance"),
-                        symbol: "wrench.and.screwdriver",
-                        tint: .orange)
+                        symbol: "wrench.and.screwdriver")
 
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: T.space6) {

@@ -53,8 +53,10 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
     static let groupFailures = OSAllocatedUnfairLock(initialState: 0)
     static let ignoredPatches = OSAllocatedUnfairLock(initialState: 0)
     static let acceptReload = OSAllocatedUnfairLock(initialState: false)
+    static let stopOnVersion = OSAllocatedUnfairLock<ManagedTestCore?>(initialState: nil)
     static let stopOnReload = OSAllocatedUnfairLock<ManagedTestCore?>(initialState: nil)
     static let uiPages = OSAllocatedUnfairLock(initialState: [String: String]())
+    static let emptyConfig = OSAllocatedUnfairLock(initialState: false)
     static let refusedConnections = OSAllocatedUnfairLock(initialState: 0)
 
     private func readBody() -> Data {
@@ -72,6 +74,7 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
     }
 
     private func configResponse() -> String {
+        if Self.emptyConfig.withLock({ $0 }) { return "{}" }
         var result: [String: Any] = [
             "mode": "global", "tun": ["enable": true, "stack": "system"],
             "mixed-port": 7777, "ipv6": true, "log-level": "debug",
@@ -98,6 +101,9 @@ private final class DashboardStub: URLProtocol, @unchecked Sendable {
         let token = self.request.value(forHTTPHeaderField: "Authorization")
         let authorized = (url.host == "router.test" && url.scheme == "https" && token == "Bearer test-secret")
             || (url.host == "127.0.0.1" && url.port == 9909 && token == "Bearer local-test")
+        if authorized, operation == "GET /version" {
+            Self.stopOnVersion.withLock { $0?.stopImmediately() }
+        }
         if authorized, operation == "GET /version", Self.refusedConnections.withLock({ count in
             guard count > 0 else { return false }
             count -= 1
@@ -357,6 +363,135 @@ struct DashboardTests {
             #expect(DashboardStub.requests.withLock { $0.isEmpty })
             #expect(model.controller == "127.0.0.1:9909")
             #expect(try Data(contentsOf: file) == good)
+            #expect(try model.workingDirectoryManager.readLastGoodConfig() == saved)
+        }
+    }
+
+    private func withStartupModel(_ test: (AppViewModel, ManagedTestCore) async throws -> Void) async throws {
+        let core = ManagedTestCore(running: false)
+        try await self.withStubModel(process: core) { model in
+            let file = try #require(model.ensureConfigDirectoryAvailable()).appendingPathComponent("A.yaml")
+            try Data(self.workingYAML.utf8).write(to: file)
+            model.reloadConfigFileList()
+            model.lastCoreFailureAlertKey = "core-start-failed"
+            model.lastCoreFailureAlertAt = Date()
+            try await test(model, core)
+        }
+    }
+
+    @Test func `startup retries a temporarily unavailable controller without switching files`() async throws {
+        try await self.withStartupModel { model, core async throws in
+            DashboardStub.restarting.withLock { $0 = true }
+            defer { DashboardStub.restarting.withLock { $0 = false } }
+            await model.startCore()
+            #expect(model.canUseController)
+            #expect(core.launches.withLock { $0 } == ["A.yaml"])
+            #expect(try model.workingDirectoryManager.readLastGoodConfig()?.name == "A.yaml")
+        }
+    }
+
+    @Test func `an empty controller response cannot become a recovery point`() async throws {
+        try await self.withStartupModel { model, core async throws in
+            DashboardStub.emptyConfig.withLock { $0 = true }
+            defer { DashboardStub.emptyConfig.withLock { $0 = false } }
+            await model.startCore()
+            #expect(!core.isRunning)
+            #expect(model.statusText == "Failed")
+            #expect(try model.workingDirectoryManager.readLastGoodConfig() == nil)
+        }
+    }
+
+    @Test func `an unverified child that cannot stop never counts as a rollback`() async throws {
+        let core = ManagedTestCore(canStop: false, running: false)
+        try await self.withStubModel(process: core) { model in
+            let folder = try #require(model.ensureConfigDirectoryAvailable())
+            let saved = LocalConfigRevision(name: "Z.yaml", data: Data(self.workingYAML.utf8))
+            try saved.data.write(to: folder.appendingPathComponent(saved.name))
+            try model.workingDirectoryManager.saveLastGoodConfig(saved)
+            let candidate = self.workingYAML.replacingOccurrences(of: "local-test", with: "wrong")
+            try Data(candidate.utf8).write(to: folder.appendingPathComponent("A.yaml"))
+            model.reloadConfigFileList()
+            model.lastCoreFailureAlertKey = "core-start-failed"
+            model.lastCoreFailureAlertAt = Date()
+            await model.startCore()
+            #expect(core.isRunning && !model.canUseController)
+            #expect(model.statusText == "Failed")
+            #expect(model.apiClient == nil)
+            #expect(model.startupErrorMessage != nil)
+            #expect(model.statusItemBanner == nil)
+            #expect(model.selectedConfigName == "A.yaml")
+            #expect(core.launches.withLock { $0 } == ["A.yaml"])
+            #expect(try model.workingDirectoryManager.readLastGoodConfig() == saved)
+        }
+    }
+
+    @Test func `cancelling controller startup cannot leave a phantom starting state`() async throws {
+        try await self.withStartupModel { model, core async throws in
+            DashboardStub.refusedConnections.withLock { $0 = 100 }
+            defer { DashboardStub.refusedConnections.withLock { $0 = 0 } }
+            let launch = Task { await model.startCore() }
+            let deadline = ContinuousClock.now + .seconds(2)
+            while !core.isRunning, ContinuousClock.now < deadline {
+                await Task.yield()
+            }
+            #expect(core.isRunning)
+            launch.cancel()
+            await launch.value
+            #expect(!core.isRunning)
+            #expect(model.statusText == "Stopped")
+            #expect(model.apiClient == nil)
+            #expect(!model.isCoreActionProcessing)
+            #expect(try model.workingDirectoryManager.readLastGoodConfig() == nil)
+        }
+    }
+
+    @Test func `a late exit callback cannot undo a completed stop`() async throws {
+        try await self.withStubModel { model in
+            model.lastCoreFailureAlertKey = "core-process-terminated"
+            model.lastCoreFailureAlertAt = Date()
+            model.startupErrorMessage = "previous failure"
+            await model.stopCore()
+            model.handleUnexpectedCoreExit(9)
+            #expect(model.statusText == "Stopped")
+            #expect(model.apiStatus == .unknown)
+            #expect(model.startupErrorMessage == nil)
+        }
+    }
+
+    @Test func `startup stops querying a child that exits during the version check`() async throws {
+        try await self.withStartupModel { model, core async throws in
+            DashboardStub.requests.withLock { $0.removeAll() }
+            DashboardStub.stopOnVersion.withLock { $0 = core }
+            defer { DashboardStub.stopOnVersion.withLock { $0 = nil } }
+            await model.startCore()
+            #expect(DashboardStub.requests.withLock { $0 } == ["GET /version"])
+            #expect(!model.canUseController)
+            #expect(model.statusText == "Failed")
+            #expect(try model.workingDirectoryManager.readLastGoodConfig() == nil)
+        }
+    }
+
+    @Test func `restart preserves the verified session when the old child refuses to stop`() async throws {
+        let core = ManagedTestCore(canStop: false)
+        try await self.withStubModel(process: core) { model in
+            let folder = try #require(model.ensureConfigDirectoryAvailable())
+            let saved = LocalConfigRevision(name: "A.yaml", data: Data(self.workingYAML.utf8))
+            try saved.data.write(to: folder.appendingPathComponent(saved.name))
+            try model.workingDirectoryManager.saveLastGoodConfig(saved)
+            let candidate = self.workingYAML.replacingOccurrences(of: "local-test", with: "different")
+            try Data(candidate.utf8).write(to: folder.appendingPathComponent("B.yaml"))
+            model.reloadConfigFileList()
+            model.ensureAPIClient()
+            let original = try #require(model.apiClient)
+            model.lastCoreFailureAlertKey = "core-restart-failed"
+            model.lastCoreFailureAlertAt = Date()
+            await model.selectConfigFile(named: "B.yaml")
+            #expect(model.selectedConfigName == saved.name)
+            #expect(model.canUseController)
+            #expect(model.apiClient === original)
+            #expect(!model.preserveLocalSettingsOnNextSync)
+            #expect(model.controllerSecret == "local-test")
+            #expect(core.launches.withLock { $0.isEmpty })
             #expect(try model.workingDirectoryManager.readLastGoodConfig() == saved)
         }
     }
@@ -1379,7 +1514,10 @@ struct DashboardTests {
         let short = measure("Tokyo")
         let address = measure("Tokyo", subtitle: "backup-remote-controller.production-east.example.com:9443")
         let longest = measure(String(repeating: "Long title ", count: 20))
-        #expect(short.width == 208)
+        #expect(short.width == 168)
+        let title = String(repeating: "W", count: 24)
+        let row = NSHostingView(rootView: AttachedPopoverMenuItem(title: title) {}).fittingSize
+        #expect(measure(title).width == row.width + 2 * MenuBarLayoutTokens.panelInset)
         #expect(short.height == MenuBarLayoutTokens.proxyGroupRowHeight + 2 * MenuBarLayoutTokens.space6)
         #expect(address.width > short.width && address.width < longest.width)
         #expect(address.height > short.height)
@@ -1387,25 +1525,50 @@ struct DashboardTests {
         #expect(longest.height == short.height)
     }
 
-    @Test func `offscreen nodes size the menu regardless of list order`() {
-        func measure(_ nodes: [String], types: [String: String] = [:]) -> CGSize {
-            let menu = AttachedMenuSurface {
-                FrozenPopoverNodesList(nodes: nodes, types: types, emptyText: "-") { _ in
-                    EmptyView()
-                } row: { name in
-                    AttachedPopoverMenuItem(title: name) {}
-                }
+    private func measureNodeMenu(_ nodes: [String], types: [String: String] = [:]) -> CGSize {
+        let menu = AttachedMenuSurface(maxHeight: .infinity) {
+            FrozenPopoverNodesList(nodes: nodes, types: types, emptyText: "-") { _ in
+                Text("Tokyo").frame(height: MenuBarLayoutTokens.sectionHeaderHeight)
+            } row: { name in
+                AttachedPopoverMenuItem(title: name) {}
             }
-            return NSHostingView(rootView: menu).fittingSize
         }
+        return NSHostingView(rootView: menu).fittingSize
+    }
 
+    @Test func `node menu grows past 480 points and scrolls only at the screen limit`() throws {
+        typealias T = MenuBarLayoutTokens
+        let host = CGRect(x: 850, y: 100, width: T.panelWidth, height: 700)
+        let context = PanelAnchorContext(
+            visibleFrame: CGRect(x: 0, y: 24, width: 1440, height: 900),
+            anchorFrameOnScreen: CGRect(x: 870, y: 140, width: 350, height: 23),
+            hostWindowFrame: host)
+        for count in [1, 26, 200] {
+            let nodes = (1...count).map { "Tokyo \($0)" }
+            let size = self.measureNodeMenu(nodes)
+            let content = T.sectionHeaderHeight + CGFloat(count) * T.proxyGroupRowHeight + 2 * T.space6
+            let available = context.visibleFrame.height - 2 * T.panelInset
+            let placement = try #require(context.sideAttachedPlacement(
+                contentSize: size,
+                preferredWidth: nil,
+                maximumHeight: .infinity,
+                screenPadding: T.panelInset,
+                edgeOverlap: 1))
+            #expect(placement.frame.height == min(content, available))
+            #expect(placement.frame.minY >= context.visibleFrame.minY + T.panelInset)
+            #expect(placement.frame.maxY <= context.visibleFrame.maxY - T.panelInset)
+        }
+    }
+
+    @Test func `offscreen nodes size the menu regardless of list order`() {
         let short = (1...200).map { "HK \($0)" }
         let name = "香港 01 · 深港专线 · Streaming & Gaming"
-        let wide = measure(short + [name])
-        #expect(wide.width > measure(short).width)
-        #expect(wide == measure([name] + short))
-        #expect(wide.width < measure(short + [name], types: [name: "Shadowsocks"]).width)
-        #expect(wide.height == 480)
+        let wide = self.measureNodeMenu(short + [name])
+        #expect(wide.width > self.measureNodeMenu(short).width)
+        #expect(wide == self.measureNodeMenu([name] + short))
+        #expect(wide.width < self.measureNodeMenu(short + [name], types: [name: "Shadowsocks"]).width)
+        let extreme = String(repeating: "Switzerland ", count: 30)
+        #expect(self.measureNodeMenu(short + [extreme]).width == 560)
     }
 
     @Test func `machine manager grows with its rows and caps long lists`() throws {

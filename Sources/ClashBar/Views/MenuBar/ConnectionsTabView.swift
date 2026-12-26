@@ -32,7 +32,7 @@ struct ConnectionsTabView: TranslatingView {
     var body: some View {
         let connections = self.viewModel.visibleConnections
 
-        return VStack(alignment: .leading, spacing: T.space8) {
+        return VStack(alignment: .leading, spacing: T.space4) {
             self.connectionsControlCard
 
             self.tabResults(
@@ -102,7 +102,8 @@ struct ConnectionsTabView: TranslatingView {
             self.compactTopIcon(
                 "xmark.circle",
                 label: self.tr("ui.action.close_all"),
-                warning: true)
+                warning: true,
+                size: T.listActionSize)
             {
                 await self.appViewModel.closeAllConnections()
             }
@@ -114,6 +115,7 @@ struct ConnectionsTabView: TranslatingView {
         self.compactSelectionMenu(.init(
             selection: self.viewModel.transportFilter,
             options: ConnectionsTransportFilter.allCases,
+            isActive: self.viewModel.transportFilter != .all,
             symbol: "line.3.horizontal.decrease.circle",
             helpText: self.tr("ui.network.filter.transport"),
             optionTitle: { self.tr($0.titleKey) },
@@ -124,6 +126,7 @@ struct ConnectionsTabView: TranslatingView {
         self.compactSelectionMenu(.init(
             selection: self.viewModel.sortOption,
             options: ConnectionsSortOption.allCases,
+            isActive: self.viewModel.sortOption != .default,
             symbol: "arrow.up.arrow.down",
             helpText: self.tr("ui.network.sort.label"),
             optionTitle: { self.tr($0.titleKey) },
@@ -155,7 +158,7 @@ struct ConnectionsTabView: TranslatingView {
                     height: ConnectionsLayout.rowLineHeight,
                     alignment: .center)
 
-            VStack(alignment: .leading, spacing: T.space2) {
+            VStack(alignment: .leading, spacing: T.space1) {
                 self.connectionRowTopLine(host: hostText, ruleType: ruleTypeText, rulePayload: rulePayloadText)
                 self.connectionRowMetrics(time: timeText, network: networkType, up: upText, down: downText)
                 HStack(spacing: T.space6) {
@@ -166,7 +169,7 @@ struct ConnectionsTabView: TranslatingView {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, T.space4)
-        .padding(.vertical, T.space6)
+        .padding(.vertical, T.space4)
         .background(nativeHoverRowBackground(hovered))
         .onHover { self.viewModel.hoveredConnectionID = self.nextHovered(
             current: self.viewModel.hoveredConnectionID, target: conn.id, isHovering: $0) }
@@ -295,10 +298,8 @@ struct ConnectionsTabView: TranslatingView {
                 .lineLimit(1)
                 .truncationMode(truncation)
                 .minimumScaleFactor(T.minimumScale)
-                .frame(maxWidth: .infinity, alignment: alignment)
         }
-        .padding(.leading, alignment == .trailing ? T.space6 : 0)
-        .frame(width: width)
+        .frame(width: width, alignment: alignment)
     }
 
     func connectionsTopBadge(text: String) -> some View {
@@ -464,25 +465,25 @@ struct ConnectionsTabView: TranslatingView {
         let network = conn.metadata?.network?.lowercased() ?? ""
 
         if host.contains("google") || host.contains("gstatic") {
-            return ("shield.fill", nativePurple.opacity(T.Opacity.solid))
+            return ("shield.fill", nativeSecondaryLabel)
         }
         if host.contains("icloud") || host.contains("apple") {
-            return ("icloud.fill", nativeInfo.opacity(T.Opacity.solid))
+            return ("icloud.fill", T.accent)
         }
         if host.contains("github") {
-            return ("terminal.fill", nativeIndigo.opacity(T.Opacity.solid))
+            return ("terminal.fill", nativeSecondaryLabel)
         }
         if host.contains("twitter") || host.contains("x.com") {
-            return ("lock.fill", nativePositive.opacity(T.Opacity.solid))
+            return ("lock.fill", T.positiveColor)
         }
         if host.contains("amazon") {
-            return ("cart.fill", nativeWarning.opacity(T.Opacity.solid))
+            return ("cart.fill", T.warningColor)
         }
         if network.contains("udp") {
-            return ("dot.radiowaves.left.and.right", nativeTeal.opacity(T.Opacity.solid))
+            return ("dot.radiowaves.left.and.right", T.uploadColor)
         }
         if network.contains("tcp") {
-            return ("network", nativeInfo.opacity(T.Opacity.solid))
+            return ("network", T.accent)
         }
         return ("globe", nativeSecondaryLabel)
     }
