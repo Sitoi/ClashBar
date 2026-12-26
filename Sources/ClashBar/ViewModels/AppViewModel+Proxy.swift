@@ -45,7 +45,11 @@ extension AppViewModel {
                 try await self.applyCurrentSystemProxyExceptionsIfNeeded()
                 systemProxyActiveDisplay = self.buildSystemProxyDisplayString(host: target.host, ports: target.ports)
             } else {
-                try await applySystemProxy(enabled: false, host: self.controllerHost(), ports: .disabled)
+                if self.managedSystemProxy != nil {
+                    _ = try await self.releaseManagedSystemProxy()
+                } else {
+                    try await applySystemProxy(enabled: false, host: self.controllerHost(), ports: .disabled)
+                }
                 systemProxyActiveDisplay = nil
             }
 
@@ -65,15 +69,13 @@ extension AppViewModel {
             appendLog(level: "info", message: tr("log.system_proxy.toggled", state))
         } catch {
             appendLog(level: "error", message: tr("log.system_proxy.toggle_failed", systemProxyErrorMessage(error)))
-            if enabled {
-                self.updateSystemProxyOpenFailureHint(for: error)
-            }
             await self.refreshSystemProxyHelperStatus()
             if enabled || self.isSystemProxyEnabled {
                 await refreshSystemProxyStatus()
             } else {
                 self.resetSystemProxyObservedState()
             }
+            if enabled { self.updateSystemProxyOpenFailureHint(for: error) }
         }
     }
 

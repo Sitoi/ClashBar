@@ -13,22 +13,29 @@ extension AppViewModel {
             }
             managedProcess.onTermination = { [weak self] code in
                 Task { @MainActor in
-                    self?.handleUnexpectedCoreExit(code)
+                    await self?.handleUnexpectedCoreExit(code)
                 }
             }
         }
     }
 
-    func handleUnexpectedCoreExit(_ code: Int32) {
-        guard !self.showsDashboard, !self.processManager.isRunning,
-              self.statusText == "Running" || self.statusText == "Starting" else { return }
+    func handleUnexpectedCoreExit(_ code: Int32) async {
+        guard !self.processManager.isRunning else { return }
+        if self.showsDashboard {
+            if self.managedSystemProxy != nil { await self.recoverFeaturesAfterCoreExit() }
+            return
+        }
+        guard self.statusText == "Running" || self.statusText == "Starting" else { return }
         let message = self.tr("log.process.terminated", code)
         self.markLaunchFailure(message)
         self.appendLog(level: "error", message: message)
-        if self.coreActionState == .idle {
+        await self.recoverFeaturesAfterCoreExit()
+        if self.coreActionState == .idle, !self.processManager.isRunning, self.statusText == "Failed" {
+            let detail = self.withProxyCleanupWarning(message)
+            self.startupErrorMessage = detail
             self.presentCoreFailureAlert(
                 title: self.tr("app.core.alert.process_terminated.title"),
-                message: message,
+                message: detail,
                 dedupeKey: "core-process-terminated",
                 style: .critical)
         }
@@ -63,6 +70,7 @@ extension AppViewModel {
 
     func startLocalSession() {
         self.hasStartedLocalSession = true
+        self.managedSystemProxy = self.decodeFromDefaults(ManagedProxyTarget.self, key: self.managedSystemProxyKey)
         self.remoteMachineStore.resetActiveTarget()
         self.configureManagedProcessCallbacks()
         self.bootstrapDirectoriesAndLogs()
@@ -109,6 +117,9 @@ extension AppViewModel {
                 await self.applyPendingAppLaunchSettingsOverlayIfNeeded()
             }
             guard !Task.isCancelled, !self.showsDashboard else { return }
+            if self.managedSystemProxy != nil, !self.processManager.isRunning {
+                await self.recoverFeaturesAfterCoreExit()
+            }
             self.seedCoreFeatureRecoveryFromPersistedQuitState()
             if self.hasSystemProxyOpenIntent {
                 await self.refreshSystemProxyHelperStatus()

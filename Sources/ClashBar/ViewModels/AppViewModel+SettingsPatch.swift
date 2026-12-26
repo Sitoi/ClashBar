@@ -199,7 +199,7 @@ extension AppViewModel {
     }
 
     private func previousSystemProxyPortsForSyncIfNeeded(shouldSync: Bool) async -> SystemProxyPorts? {
-        guard shouldSync, isSystemProxyEnabled else { return nil }
+        guard shouldSync, isSystemProxyEnabled, self.managedSystemProxy != nil else { return nil }
         do {
             let config: ConfigSnapshot = try await self.clientOrThrow().request(.getConfigs)
             return systemProxyPorts(from: config)
@@ -208,22 +208,31 @@ extension AppViewModel {
         }
     }
 
-    private func syncSystemProxyPortIfNeeded(shouldSync: Bool, previousPorts: SystemProxyPorts?) async {
-        guard shouldSync, isSystemProxyEnabled else { return }
-
+    func syncSystemProxyPortIfNeeded(shouldSync: Bool, previousPorts: SystemProxyPorts?) async {
+        guard shouldSync, isSystemProxyEnabled, let owned = self.managedSystemProxy else { return }
+        let client = self.apiClient
         do {
-            let target = try await resolveSystemProxyTargetFromRuntimeConfig()
-            try await applySystemProxy(enabled: true, host: target.host, ports: target.ports)
-            try await self.applyCurrentSystemProxyExceptionsIfNeeded()
-            systemProxyActiveDisplay = buildSystemProxyDisplayString(host: target.host, ports: target.ports)
-            appendLog(level: "info", message: tr("log.system_proxy.port_synced", target.ports.primaryPort ?? 0))
+            let config = try await self.fetchRuntimeConfigSnapshot()
+            let ports = self.systemProxyPorts(from: config)
+            guard client === self.apiClient, self.canUseController, !self.showsDashboard,
+                  self.managedSystemProxy == owned, ports != owned.ports else { return }
+            // The old listener is gone. Release only our entries before attempting a silent restore.
+            guard try await self.releaseManagedSystemProxy(), ports.hasEnabledPort,
+                  client === self.apiClient, !Task.isCancelled else { return }
+            let host = self.controllerHost()
+            guard try await self.applySystemProxy(
+                enabled: true, host: host, ports: ports, onlyIfDisabled: true) else { return }
+            self.isSystemProxyEnabled = true
+            systemProxyActiveDisplay = buildSystemProxyDisplayString(host: host, ports: ports)
+            appendLog(level: "info", message: tr("log.system_proxy.port_synced", ports.primaryPort ?? 0))
 
-            if let previousPorts, previousPorts != target.ports {
+            if let previousPorts, previousPorts != ports {
                 await closeAllConnections()
             }
         } catch {
             appendLog(level: "error", message: tr("log.system_proxy.port_sync_failed", systemProxyErrorMessage(error)))
             await self.refreshSystemProxyHelperStatus()
+            self.updateSystemProxyOpenFailureHint(for: error)
         }
     }
 

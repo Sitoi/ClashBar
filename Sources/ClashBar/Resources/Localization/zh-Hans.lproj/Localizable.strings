@@ -353,6 +353,7 @@
 "app.core.alert.start_failed.title" = "启动内核失败";
 "app.core.alert.restart_failed.title" = "重启内核失败";
 "app.core.alert.process_terminated.title" = "内核异常退出";
+"app.system_proxy.cleanup_failed" = "未能确认系统代理已关闭。若无法联网，请前往「系统设置 → 网络 → 当前网络 → 详细信息 → 代理」，仅关闭仍指向以下地址的代理。";
 "app.core.error.stop_failed" = "本机 Mihomo 进程未能退出。请确认进程状态后重试。";
 "app.core.error.controller_invalid" = "控制地址 external-controller 无效。请填写 IP 地址或 localhost，并指定 1 到 65535 之间的端口。";
 "app.core.error.controller_in_use" = "已有服务正在监听 %@。请先停止该服务，或修改 external-controller 后重试。";

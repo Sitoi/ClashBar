@@ -351,6 +351,7 @@
 "app.core.alert.start_failed.title" = "Core Start Failed";
 "app.core.alert.restart_failed.title" = "Core Restart Failed";
 "app.core.alert.process_terminated.title" = "Core Terminated Unexpectedly";
+"app.system_proxy.cleanup_failed" = "Could not confirm that the system proxy was disabled. If offline, open System Settings → Network → your network → Details → Proxies. Disable only proxies still pointing to the following addresses.";
 "app.core.error.stop_failed" = "The local Mihomo process did not stop. Check its status and retry.";
 "app.core.error.controller_invalid" = "Invalid external-controller. Use an IP address or localhost and a port from 1 to 65535.";
 "app.core.error.controller_in_use" = "A service is listening on %@. Stop it or change external-controller and retry.";

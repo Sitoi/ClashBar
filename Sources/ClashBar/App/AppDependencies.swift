@@ -4,8 +4,8 @@ import Foundation
 struct AppDependencies {
     let processManager: any MihomoControlling
     let configService: ConfigService
-    let systemProxyService: SystemProxyService
-    let tunPermissionService: TunPermissionService
+    let systemProxyService: any SystemProxyControlling
+    let tunPermissionService: any TunPermissionChecking
     let launchAtLoginService: AppLaunchService
     let workingDirectoryManager: WorkingDirectoryManager
     let networkReachabilityMonitor: NetworkReachabilityMonitor

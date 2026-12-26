@@ -217,10 +217,13 @@ extension AppViewModel {
         }
     }
 
-    func applyTunRuntimeChange(enabled: Bool) async throws {
-        guard !self.showsDashboard, self.isRuntimeRunning else { return }
-        try await self.patchTunConfig(enable: enabled)
-        try await self.verifyTunRuntimeState(expectedEnabled: enabled)
+    /// Do not persist the temporary shutdown state as the user's TUN preference.
+    func disableTunBeforeStop() async throws {
+        let client = try self.clientOrThrow()
+        try await self.patchTunConfig(enable: false)
+        guard self.canUseController, client === self.apiClient else { return }
+        let config: ConfigSnapshot = try await client.requestOnce(.getConfigs)
+        guard config.tunEnabled == false else { throw TunModeError.runtimeStateMismatch(expected: false) }
     }
 
     func verifyTunRuntimeState(expectedEnabled: Bool) async throws {

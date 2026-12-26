@@ -54,7 +54,7 @@ extension AppViewModel {
             syncingKey: "system-proxy-exceptions",
             successMessage: tr("app.settings.saved.system_proxy_exceptions"))
         {
-            try await self.systemProxyService.setExceptionsList(normalized)
+            try await self.systemProxyService.setExceptionsList(normalized, installIfNeeded: true)
         }
 
         guard success else { return }
@@ -78,7 +78,8 @@ extension AppViewModel {
     }
 
     func applyCurrentSystemProxyExceptionsIfNeeded() async throws {
-        try await self.systemProxyService.setExceptionsList(self.currentSystemProxyExceptionValues())
+        try await self.systemProxyService.setExceptionsList(
+            self.currentSystemProxyExceptionValues(), installIfNeeded: false)
     }
 
     var isSystemProxyUsingRemoteCore: Bool {
@@ -144,22 +145,58 @@ extension AppViewModel {
         }
     }
 
-    func applySystemProxy(enabled: Bool, host: String, ports: SystemProxyPorts) async throws {
-        if enabled, self.showsDashboard || self.coreActionState == .stopping { throw CancellationError() }
-        try await self.systemProxyService.apply(enabled: enabled, host: host, ports: ports)
-        self.managedSystemProxy = enabled ? (host, ports) : nil
+    @discardableResult
+    func applySystemProxy(
+        enabled: Bool, host: String, ports: SystemProxyPorts, onlyIfDisabled: Bool = false) async throws -> Bool
+    {
+        let client = self.apiClient
+        if enabled {
+            guard !self.showsDashboard, self.canUseController, client != nil,
+                  self.coreActionState != .stopping,
+                  self.systemProxyReleaseTask == nil else { throw CancellationError() }
+        }
+        let target = ManagedProxyTarget(host: host, ports: ports)
+        do {
+            if enabled, onlyIfDisabled {
+                guard try await self.systemProxyService.restoreIfDisabled(host: host, ports: ports)
+                else { return false }
+            } else {
+                try await self.systemProxyService.apply(enabled: enabled, host: host, ports: ports)
+            }
+        } catch let write as UnconfirmedProxyWrite {
+            // Never replay an enable. A replacement helper can verify what was committed.
+            let matches = try? await self.isSystemProxyConfigured(host: host, ports: ports)
+            if matches == nil {
+                self.managedSystemProxy = target
+                _ = try? await self.releaseManagedSystemProxy()
+            }
+            guard matches == true else { throw write.cause }
+        }
+        self.managedSystemProxy = enabled ? target : nil
+        if enabled, !self.canUseController || self.showsDashboard || client !== self.apiClient
+            || self.coreActionState == .stopping
+        {
+            // The helper can finish enabling a proxy after its child has exited.
+            _ = try await self.releaseManagedSystemProxy()
+            throw CancellationError()
+        }
+        return true
     }
 
     /// Observing an enabled proxy does not mean this session installed it.
     func releaseManagedSystemProxy() async throws -> Bool {
-        guard let target = self.managedSystemProxy,
-              try await self.isSystemProxyConfigured(host: target.host, ports: target.ports)
-        else {
+        if let task = self.systemProxyReleaseTask { return try await task.value }
+        guard let target = self.managedSystemProxy else { return false }
+        let task = Task { @MainActor in
+            defer { self.systemProxyReleaseTask = nil }
+            let matched = try await self.systemProxyService.clearMatching(host: target.host, ports: target.ports)
             self.managedSystemProxy = nil
-            return false
+            self.isSystemProxyEnabled = false
+            self.systemProxyActiveDisplay = nil
+            return matched
         }
-        try await self.applySystemProxy(enabled: false, host: target.host, ports: .disabled)
-        return true
+        self.systemProxyReleaseTask = task
+        return try await task.value
     }
 
     func readSystemProxyEnabledState() async throws -> Bool {
@@ -247,7 +284,7 @@ extension AppViewModel {
             didCheckSystemProxyConsistencyOnLaunch = true
             return
         }
-        guard isSystemProxyEnabled else {
+        guard isSystemProxyEnabled, self.managedSystemProxy != nil else {
             didCheckSystemProxyConsistencyOnLaunch = true
             return
         }
@@ -256,7 +293,8 @@ extension AppViewModel {
             let target = try await resolveSystemProxyTargetFromRuntimeConfig()
             let isConfigured = try await isSystemProxyConfigured(host: target.host, ports: target.ports)
             if !isConfigured {
-                try await self.applySystemProxy(enabled: true, host: target.host, ports: target.ports)
+                guard try await self.applySystemProxy(
+                    enabled: true, host: target.host, ports: target.ports, onlyIfDisabled: true) else { return }
                 appendLog(
                     level: "info",
                     message: tr("log.system_proxy.startup_repaired", target.host, target.ports.primaryPort ?? 0))

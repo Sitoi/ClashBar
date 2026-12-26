@@ -4,6 +4,73 @@ import SwiftUI
 import Testing
 @testable import ClashBar
 
+@MainActor
+private final class SimulatedSystemProxy: SystemProxyControlling {
+    var host = "127.0.0.1"
+    var ports = SystemProxyPorts.disabled
+    var failuresRemaining = 0
+    var writes = 0
+    var clears = 0
+    var onEnable: (() -> Void)?
+    var dropWriteReply = false
+    var verificationFails = false
+    var cancelAuthorization = false
+    var exceptionInstallRequests = 0
+
+    func apply(enabled: Bool, host: String, ports: SystemProxyPorts) async throws {
+        if self.cancelAuthorization { throw SystemProxyServiceError.helperAuthorizationCancelled }
+        self.writes += 1
+        self.host = host
+        self.ports = enabled ? ports : .disabled
+        if enabled { self.onEnable?() }
+        if enabled, self.dropWriteReply {
+            throw UnconfirmedProxyWrite(cause: SystemProxyServiceError.helperConnectionFailed("offline"))
+        }
+    }
+
+    func restoreIfDisabled(host: String, ports: SystemProxyPorts) async throws -> Bool {
+        guard !self.ports.hasEnabledPort else { return false }
+        try await self.apply(enabled: true, host: host, ports: ports)
+        return true
+    }
+
+    func clearMatching(host: String, ports: SystemProxyPorts) async throws -> Bool {
+        self.clears += 1
+        if self.failuresRemaining > 0 {
+            self.failuresRemaining -= 1
+            throw SystemProxyServiceError.helperOperationFailed("offline")
+        }
+        guard self.host == host, self.ports == ports else { return false }
+        self.ports = .disabled
+        return true
+    }
+
+    nonisolated func clearBlocking(host: String, ports: SystemProxyPorts, timeout: TimeInterval) -> Bool? {
+        nil
+    }
+
+    func isConfigured(host: String, ports: SystemProxyPorts) async throws -> Bool {
+        if self.verificationFails { throw SystemProxyServiceError.helperConnectionFailed("offline") }
+        return self.host == host && self.ports == ports
+    }
+
+    func isEnabled() async -> Bool { self.ports.hasEnabledPort }
+    func readActiveDisplay() async -> String? { self.ports.primaryPort.map { "\(self.host):\($0)" } }
+    func readExceptionsList() async -> [String] { [] }
+    func setExceptionsList(_ exceptions: [String], installIfNeeded: Bool) async {
+        if installIfNeeded { self.exceptionInstallRequests += 1 }
+    }
+
+    func readHelperHealthSnapshot() async -> SystemProxyHelperHealthSnapshot {
+        .init(helperInstalled: true, processRunning: true, failureReason: nil, rawMessage: nil)
+    }
+}
+
+private struct SimulatedTunPermissions: TunPermissionChecking {
+    func validateCurrentPermissions(binaryPath: String) throws {}
+    func grantPermissions(binaryPath: String) async throws { Issue.record("Unexpected permission request") }
+}
+
 private final class ManagedTestCore: MihomoControlling {
     private let running = OSAllocatedUnfairLock(initialState: true)
     private let canStop: Bool
@@ -290,11 +357,11 @@ struct DashboardTests {
             model.proxyGroups = [ProxyGroup(name: "Old", all: ["A"])]
             model.connectionsStore.connectionsCount = 2
             model.rulesCount = 5
-            model.handleUnexpectedCoreExit(1)
+            await model.handleUnexpectedCoreExit(1)
             #expect(model.statusText == "Running")
             await model.runRefresh {
                 core.stopImmediately()
-                model.handleUnexpectedCoreExit(9)
+                await model.handleUnexpectedCoreExit(9)
             }
             #expect(model.apiClient == nil)
             #expect(model.statusText == "Failed")
@@ -334,6 +401,318 @@ struct DashboardTests {
             }
             #expect(DashboardStub.requests.withLock { $0.isEmpty })
             #expect(try Data(contentsOf: file) == good)
+        }
+    }
+
+    private func withManagedProxy(
+        canStop: Bool = true,
+        _ test: (AppViewModel, ManagedTestCore, SimulatedSystemProxy) async throws -> Void) async throws
+    {
+        let core = ManagedTestCore(canStop: canStop)
+        try await self.withStubModel(process: core) { model in
+            let proxy = try #require(model.systemProxyService as? SimulatedSystemProxy)
+            let folder = try #require(model.ensureConfigDirectoryAvailable())
+            let saved = LocalConfigRevision(name: "A.yaml", data: Data(self.workingYAML.utf8))
+            try saved.data.write(to: folder.appendingPathComponent(saved.name))
+            try model.workingDirectoryManager.saveLastGoodConfig(saved)
+            model.reloadConfigFileList()
+            model.ensureAPIClient()
+            model.mihomoBinaryPath = "/offline/simulated"
+            model.lastCoreFailureAlertKey = "core-process-terminated"
+            model.lastCoreFailureAlertAt = Date()
+            proxy.ports = .init(httpPort: 8080, httpsPort: 8080, socksPort: 8080)
+            model.managedSystemProxy = ManagedProxyTarget(host: proxy.host, ports: proxy.ports)
+            model.isSystemProxyEnabled = true
+            model.isTunEnabled = true
+            DashboardStub.patches.withLock { $0.removeAll() }
+            defer { DashboardStub.patches.withLock { $0.removeAll() } }
+            try await test(model, core, proxy)
+        }
+    }
+
+    @Test func `managed proxy is released on exit even when the UI missed the enable`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            model.isSystemProxyEnabled = false
+            proxy.failuresRemaining = 1
+            core.stopImmediately()
+            await model.handleUnexpectedCoreExit(9)
+            #expect(proxy.clears == 2)
+            #expect(proxy.ports == .disabled)
+            #expect(model.managedSystemProxy == nil)
+            #expect(!model.isTunEnabled)
+            #expect(model.pendingCoreFeatureRecoveryState?.systemProxyEnabled == true)
+            #expect(model.pendingCoreFeatureRecoveryState?.tunEnabled == true)
+            await model.restoreCoreFeaturesAfterStartupIfNeeded()
+            #expect(proxy.writes == 0)
+            #expect(DashboardStub.patches.withLock { $0.isEmpty })
+            await model.startCore()
+            #expect(model.canUseController)
+            #expect(model.isTunEnabled)
+            #expect(model.managedSystemProxy?.ports == proxy.ports)
+            #expect(proxy.ports.hasEnabledPort)
+            #expect(model.pendingCoreFeatureRecoveryState == nil)
+        }
+    }
+
+    @Test func `managed proxy cleanup failure leaves the old child serving traffic`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            proxy.failuresRemaining = 3
+            model.lastCoreFailureAlertKey = "core-restart-failed"
+            await model.restartCore()
+            await model.stopCore()
+            #expect(model.canUseController)
+            #expect(core.launches.withLock { $0.isEmpty })
+            #expect(model.isTunEnabled)
+            #expect(model.isSystemProxyEnabled)
+            #expect(model.managedSystemProxy?.ports == proxy.ports)
+            #expect(model.systemProxyOpenFailureHint != nil)
+        }
+    }
+
+    @Test func `managed proxy recovery never replaces another application proxy`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            core.stopImmediately()
+            await model.handleUnexpectedCoreExit(9)
+            proxy.host = "other.example"
+            proxy.ports = .init(httpPort: 8888, httpsPort: 8888, socksPort: nil)
+            await model.startCore()
+            #expect(model.canUseController)
+            #expect(proxy.writes == 0)
+            #expect(proxy.host == "other.example")
+            #expect(proxy.ports.httpPort == 8888)
+            #expect(model.managedSystemProxy == nil)
+            #expect(model.pendingCoreFeatureRecoveryState == nil)
+        }
+    }
+
+    @Test func `managed proxy no longer matching at exit loses recovery rights`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            proxy.host = "other.example"
+            core.stopImmediately()
+            await model.handleUnexpectedCoreExit(9)
+            #expect(proxy.ports.httpPort == 8080)
+            #expect(model.managedSystemProxy == nil)
+            #expect(model.pendingCoreFeatureRecoveryState?.systemProxyEnabled == false)
+            #expect(model.pendingCoreFeatureRecoveryState?.tunEnabled == true)
+        }
+    }
+
+    @Test func `managed proxy late enable is undone after the child disappears`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            proxy.onEnable = { core.stopImmediately() }
+            await #expect(throws: CancellationError.self) {
+                try await model.applySystemProxy(enabled: true, host: proxy.host, ports: proxy.ports)
+            }
+            #expect(model.managedSystemProxy == nil)
+            #expect(proxy.ports == .disabled)
+        }
+    }
+
+    @Test func `managed proxy and TUN return on the verified rollback child`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            let folder = try #require(model.ensureConfigDirectoryAvailable())
+            let candidate = self.workingYAML.replacingOccurrences(of: "local-test", with: "wrong")
+            try Data(candidate.utf8).write(to: folder.appendingPathComponent("B.yaml"))
+            model.reloadConfigFileList()
+            await model.selectConfigFile(named: "B.yaml")
+            #expect(core.launches.withLock { $0 } == ["B.yaml", "A.yaml"])
+            #expect(model.canUseController)
+            #expect(model.isTunEnabled)
+            #expect(proxy.clears == 1)
+            #expect(proxy.writes == 1)
+            #expect(model.managedSystemProxy?.ports == proxy.ports)
+            #expect(proxy.ports.primaryPort == model.mixedPort)
+            #expect(try model.workingDirectoryManager.readLastGoodConfig()?.name == "A.yaml")
+        }
+    }
+
+    @Test func `managed proxy remains detached if startup and rollback both fail`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            let folder = try #require(model.ensureConfigDirectoryAvailable())
+            let bad = Data((self.workingYAML + "# launch-error").utf8)
+            let saved = LocalConfigRevision(name: "A.yaml", data: bad)
+            try model.workingDirectoryManager.saveLastGoodConfig(saved)
+            try bad.write(to: folder.appendingPathComponent("A.yaml"))
+            try bad.write(to: folder.appendingPathComponent("B.yaml"))
+            model.reloadConfigFileList()
+            model.lastCoreFailureAlertKey = "core-restart-failed"
+            await model.selectConfigFile(named: "B.yaml")
+            #expect(core.launches.withLock { $0 } == ["B.yaml", "A.yaml"])
+            #expect(!model.canUseController)
+            #expect(!model.isTunEnabled)
+            #expect(proxy.ports == .disabled)
+            #expect(proxy.writes == 0)
+            #expect(model.pendingCoreFeatureRecoveryState?.systemProxyEnabled == true)
+            #expect(model.pendingCoreFeatureRecoveryState?.tunEnabled == true)
+            #expect(try model.workingDirectoryManager.readLastGoodConfig() == saved)
+        }
+    }
+
+    @Test func `managed proxy is restored when the old process cannot stop`() async throws {
+        try await self.withManagedProxy(canStop: false) { model, core, proxy in
+            await model.stopCore()
+            #expect(core.isRunning)
+            #expect(proxy.clears == 1)
+            #expect(proxy.writes == 1)
+            #expect(model.managedSystemProxy?.ports == proxy.ports)
+            #expect(model.isTunEnabled)
+            #expect(model.pendingCoreFeatureRecoveryState == nil)
+        }
+    }
+
+    @Test func `managed proxy cleanup failure identifies the affected endpoint and keeps ownership`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            proxy.failuresRemaining = 2
+            core.stopImmediately()
+            await model.handleUnexpectedCoreExit(1)
+            #expect(proxy.clears == 2)
+            #expect(model.startupErrorMessage?.contains("127.0.0.1:8080") == true)
+            #expect(model.managedSystemProxy != nil)
+            #expect(!model.isTunEnabled)
+            await model.stopCore()
+            #expect(proxy.ports == .disabled)
+            #expect(model.managedSystemProxy == nil)
+        }
+    }
+
+    @Test func `managed proxy and TUN recovery wait for connectivity and respect missing permissions`() async throws {
+        try await self.withManagedProxy { model, _, proxy in
+            await model.stopCore()
+            let patches = DashboardStub.patches.withLock { $0 }
+            let patch = try #require(patches.last)
+            let body = try JSONDecoder().decode([String: [String: Bool]].self, from: patch)
+            #expect(body["tun"]?["enable"] == false)
+            model.networkReachabilityStatus = .offline
+            await model.startCore()
+            #expect(!model.isTunEnabled)
+            #expect(proxy.ports == .disabled)
+            #expect(model.pendingCoreFeatureRecoveryState?.systemProxyEnabled == true)
+            model.networkReachabilityStatus = .online
+            model.mihomoBinaryPath = "-"
+            await model.restoreCoreFeaturesAfterStartupIfNeeded()
+            #expect(model.isSystemProxyEnabled)
+            #expect(!model.isTunEnabled)
+            #expect(model.pendingCoreFeatureRecoveryState?.tunEnabled == true)
+            #expect(model.pendingCoreFeatureRecoveryState?.systemProxyEnabled == false)
+        }
+    }
+
+    @Test func `managed proxy cleanup during remote preview leaves remote state alone`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            let remote = RemoteMachine(name: "Preview", host: "router.test")
+            model.remoteMachineStore.addMachine(remote)
+            model.remoteMachineStore.selectTarget(.remote(remote))
+            try #require(model.showsDashboard)
+            model.controller = remote.controllerAddress
+            core.stopImmediately()
+            await model.handleUnexpectedCoreExit(9)
+            #expect(proxy.ports == .disabled)
+            #expect(model.statusText == "Running")
+            #expect(model.controller == remote.controllerAddress)
+            #expect(model.isTunEnabled)
+            #expect(DashboardStub.patches.withLock { $0.isEmpty })
+        }
+    }
+
+    @Test func `managed proxy write is verified after a lost reply without replay`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            let ports = proxy.ports
+            _ = try await model.releaseManagedSystemProxy()
+            proxy.dropWriteReply = true
+            let applied = try await model.applySystemProxy(
+                enabled: true, host: proxy.host, ports: ports, onlyIfDisabled: true)
+            #expect(applied)
+            #expect(proxy.writes == 1)
+            #expect(model.managedSystemProxy?.ports == ports)
+            core.stopImmediately()
+            await model.handleUnexpectedCoreExit(9)
+            #expect(proxy.ports == .disabled)
+            #expect(model.defaults.data(forKey: model.managedSystemProxyKey) == nil)
+        }
+    }
+
+    @Test func `managed proxy interrupted writes are cleaned even if verification fails`() async throws {
+        try await self.withManagedProxy { model, _, proxy in
+            let ports = proxy.ports
+            _ = try await model.releaseManagedSystemProxy()
+            proxy.dropWriteReply = true
+            proxy.verificationFails = true
+            await #expect(throws: SystemProxyServiceError.self) {
+                try await model.applySystemProxy(enabled: true, host: proxy.host, ports: ports)
+            }
+            #expect(proxy.writes == 1)
+            #expect(proxy.ports == .disabled)
+            #expect(model.managedSystemProxy == nil)
+        }
+    }
+
+    @Test func `managed proxy background exceptions never request installation`() async throws {
+        try await self.withManagedProxy { model, _, proxy in
+            try await model.applyCurrentSystemProxyExceptionsIfNeeded()
+            #expect(proxy.exceptionInstallRequests == 0)
+        }
+    }
+
+    @Test func `managed proxy port migration restores only the new listener`() async throws {
+        try await self.withManagedProxy { model, _, proxy in
+            await model.syncSystemProxyPortIfNeeded(shouldSync: true, previousPorts: proxy.ports)
+            #expect(proxy.ports.primaryPort == 7777)
+            #expect(model.managedSystemProxy?.ports == proxy.ports)
+            #expect(model.isSystemProxyEnabled)
+            #expect(proxy.clears == 1)
+            #expect(proxy.writes == 1)
+        }
+    }
+
+    @Test func `managed proxy port migration releases the obsolete port if the helper disappears`() async throws {
+        try await self.withManagedProxy { model, _, proxy in
+            proxy.cancelAuthorization = true
+            await model.syncSystemProxyPortIfNeeded(shouldSync: true, previousPorts: proxy.ports)
+            #expect(proxy.ports == .disabled)
+            #expect(model.managedSystemProxy == nil)
+            #expect(!model.isSystemProxyEnabled)
+        }
+    }
+
+    @Test func `managed proxy port migration leaves a replacement proxy untouched`() async throws {
+        try await self.withManagedProxy { model, _, proxy in
+            proxy.host = "other.example"
+            await model.syncSystemProxyPortIfNeeded(shouldSync: true, previousPorts: proxy.ports)
+            #expect(proxy.host == "other.example")
+            #expect(proxy.writes == 0)
+            #expect(model.managedSystemProxy == nil)
+        }
+    }
+
+    @Test func `managed proxy cancellation leaves the previously installed target intact`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            let before = proxy.ports
+            proxy.cancelAuthorization = true
+            await #expect(throws: SystemProxyServiceError.self) {
+                try await model.applySystemProxy(
+                    enabled: true, host: proxy.host, ports: .init(httpPort: 7890, httpsPort: 7890, socksPort: nil))
+            }
+            #expect(core.isRunning)
+            #expect(proxy.writes == 0)
+            #expect(proxy.clears == 0)
+            #expect(model.managedSystemProxy?.ports == before)
+            #expect(proxy.ports == before)
+        }
+    }
+
+    @Test func `managed proxy timed out at shutdown remains recoverable on next launch`() async throws {
+        try await self.withManagedProxy { model, core, proxy in
+            model.hasStartedLocalSession = true
+            model.shutdownForTermination()
+            #expect(!core.isRunning)
+            #expect(!model.defaults.bool(forKey: model.systemProxyEnabledOnQuitKey))
+            let record = try #require(model.decodeFromDefaults(
+                ManagedProxyTarget.self, key: model.managedSystemProxyKey))
+            #expect(record.ports == proxy.ports)
+            model.managedSystemProxy = record
+            await model.recoverFeaturesAfterCoreExit()
+            #expect(proxy.ports == .disabled)
+            #expect(model.defaults.data(forKey: model.managedSystemProxyKey) == nil)
         }
     }
 
@@ -451,7 +830,7 @@ struct DashboardTests {
             model.lastCoreFailureAlertAt = Date()
             model.startupErrorMessage = "previous failure"
             await model.stopCore()
-            model.handleUnexpectedCoreExit(9)
+            await model.handleUnexpectedCoreExit(9)
             #expect(model.statusText == "Stopped")
             #expect(model.apiStatus == .unknown)
             #expect(model.startupErrorMessage == nil)
@@ -1137,8 +1516,8 @@ struct DashboardTests {
             configService: ConfigService(
                 configManager: ConfigDirectoryManager(workingDirectoryManager: directory),
                 configImportService: ConfigImportService(session: apiSession)),
-            systemProxyService: SystemProxyService(),
-            tunPermissionService: TunPermissionService(),
+            systemProxyService: SimulatedSystemProxy(),
+            tunPermissionService: SimulatedTunPermissions(),
             launchAtLoginService: AppLaunchService(),
             workingDirectoryManager: directory,
             networkReachabilityMonitor: NetworkReachabilityMonitor(),

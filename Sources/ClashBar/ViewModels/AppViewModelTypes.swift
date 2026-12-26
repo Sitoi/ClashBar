@@ -325,7 +325,12 @@ extension EditableSettingsSnapshot {
     }
 }
 
-struct SystemProxyPorts: Equatable {
+struct ManagedProxyTarget: Equatable, Codable {
+    let host: String
+    let ports: SystemProxyPorts
+}
+
+struct SystemProxyPorts: Equatable, Codable {
     let httpPort: Int?
     let httpsPort: Int?
     let socksPort: Int?

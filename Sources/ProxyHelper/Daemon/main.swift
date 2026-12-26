@@ -51,7 +51,10 @@ private final class SystemProxyConfigurator {
             portKey: kSCPropNetProxiesSOCKSPort as String),
     ]
 
-    func setSystemProxy(host: String, httpPort: Int, httpsPort: Int, socksPort: Int) throws {
+    @discardableResult
+    func setSystemProxy(
+        host: String, httpPort: Int, httpsPort: Int, socksPort: Int, onlyIfDisabled: Bool = false) throws -> Bool
+    {
         try self.validate(host: host)
         let ports = try validatedPorts(
             httpPort: httpPort,
@@ -59,7 +62,15 @@ private final class SystemProxyConfigurator {
             socksPort: socksPort,
             requiresEnabledProxy: true)
 
-        try withMutableProxyProtocols { protocols in
+        return try self.withMutableProxyProtocols { protocols in
+            if onlyIfDisabled {
+                for network in protocols {
+                    let config = self.configuration(for: network)
+                    if Self.proxyEntrySpecs.contains(where: { self.isEnabled(config: config, key: $0.enableKey) }) {
+                        return false
+                    }
+                }
+            }
             for proxyProtocol in protocols {
                 var config = self.configuration(for: proxyProtocol)
                 let portValues = [ports.httpPort, ports.httpsPort, ports.socksPort]
@@ -75,6 +86,7 @@ private final class SystemProxyConfigurator {
                     throw self.systemConfigurationError(action: "Set proxy configuration")
                 }
             }
+            return true
         }
     }
 
@@ -90,7 +102,42 @@ private final class SystemProxyConfigurator {
                     throw self.systemConfigurationError(action: "Clear proxy configuration")
                 }
             }
+            return true
         }
+    }
+
+    /// Compare and clear under the same preferences lock. A partial match is
+    /// cleaned up, but must not authorize restoring over another proxy later.
+    func clearMatchingSystemProxy(host: String, httpPort: Int, httpsPort: Int, socksPort: Int) throws -> Bool {
+        try self.validate(host: host)
+        let ports = try validatedPorts(
+            httpPort: httpPort, httpsPort: httpsPort, socksPort: socksPort, requiresEnabledProxy: true)
+        let expected = [ports.httpPort, ports.httpsPort, ports.socksPort]
+        var fullyMatched = true
+        try self.withMutableProxyProtocols { protocols in
+            var anyChanged = false
+            for proxyProtocol in protocols {
+                var config = self.configuration(for: proxyProtocol)
+                var changed = false
+                for (spec, port) in zip(Self.proxyEntrySpecs, expected) {
+                    guard self.proxyMatchesExpectedState(
+                        config: config, spec: spec, expectedHost: host, expectedPort: port)
+                    else {
+                        fullyMatched = false
+                        continue
+                    }
+                    guard port > 0 else { continue }
+                    self.configureProxyEntry(config: &config, spec: spec, host: "", port: 0)
+                    changed = true
+                    anyChanged = true
+                }
+                if changed, !SCNetworkProtocolSetConfiguration(proxyProtocol, config as CFDictionary) {
+                    throw self.systemConfigurationError(action: "Clear matching proxy configuration")
+                }
+            }
+            return anyChanged
+        }
+        return fullyMatched
     }
 
     func isSystemProxyEnabled() throws -> Bool {
@@ -189,6 +236,7 @@ private final class SystemProxyConfigurator {
                     throw self.systemConfigurationError(action: "Set proxy exceptions")
                 }
             }
+            return true
         }
     }
 
@@ -240,7 +288,8 @@ private final class SystemProxyConfigurator {
         }
     }
 
-    private func withMutableProxyProtocols(_ update: ([SCNetworkProtocol]) throws -> Void) throws {
+    @discardableResult
+    private func withMutableProxyProtocols(_ update: ([SCNetworkProtocol]) throws -> Bool) throws -> Bool {
         let preferences = try makePreferences()
 
         guard SCPreferencesLock(preferences, true) else {
@@ -249,7 +298,7 @@ private final class SystemProxyConfigurator {
         defer { SCPreferencesUnlock(preferences) }
 
         let protocols = try proxyProtocols(from: preferences)
-        try update(protocols)
+        guard try update(protocols) else { return false }
 
         guard SCPreferencesCommitChanges(preferences) else {
             throw self.systemConfigurationError(action: "Commit proxy preferences")
@@ -257,6 +306,7 @@ private final class SystemProxyConfigurator {
         guard SCPreferencesApplyChanges(preferences) else {
             throw self.systemConfigurationError(action: "Apply proxy preferences")
         }
+        return true
     }
 
     private func makePreferences() throws -> SCPreferences {
@@ -412,7 +462,7 @@ private final class ProxyHelperService: NSObject, ProxyHelperProtocol {
     private let configurator = SystemProxyConfigurator()
 
     func ping(completion: @escaping (Bool, String?) -> Void) {
-        completion(true, nil)
+        completion(true, String(ProxyHelperConstants.helperVersion))
     }
 
     func setSystemProxy(
@@ -440,6 +490,38 @@ private final class ProxyHelperService: NSObject, ProxyHelperProtocol {
             completion(true, nil)
         } catch {
             completion(false, error.localizedDescription)
+        }
+    }
+
+    func restoreSystemProxyIfDisabled(
+        host: String,
+        httpPort: Int,
+        httpsPort: Int,
+        socksPort: Int,
+        completion: @escaping (Bool, Bool, String?) -> Void)
+    {
+        do {
+            let applied = try self.configurator.setSystemProxy(
+                host: host, httpPort: httpPort, httpsPort: httpsPort, socksPort: socksPort, onlyIfDisabled: true)
+            completion(true, applied, nil)
+        } catch {
+            completion(false, false, error.localizedDescription)
+        }
+    }
+
+    func clearMatchingSystemProxy(
+        host: String,
+        httpPort: Int,
+        httpsPort: Int,
+        socksPort: Int,
+        completion: @escaping (Bool, Bool, String?) -> Void)
+    {
+        do {
+            let matched = try self.configurator.clearMatchingSystemProxy(
+                host: host, httpPort: httpPort, httpsPort: httpsPort, socksPort: socksPort)
+            completion(true, matched, nil)
+        } catch {
+            completion(false, false, error.localizedDescription)
         }
     }
 

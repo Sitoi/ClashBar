@@ -88,29 +88,73 @@ private final class ContinuationBox<Value: Sendable>: @unchecked Sendable {
     }
 }
 
-struct SystemProxyService {
+/// The helper could have committed the write before its reply was lost.
+struct UnconfirmedProxyWrite: Error {
+    let cause: Error
+}
+
+protocol SystemProxyControlling: Sendable {
+    func apply(enabled: Bool, host: String, ports: SystemProxyPorts) async throws
+    func restoreIfDisabled(host: String, ports: SystemProxyPorts) async throws -> Bool
+    func clearMatching(host: String, ports: SystemProxyPorts) async throws -> Bool
+    func clearBlocking(host: String, ports: SystemProxyPorts, timeout: TimeInterval) -> Bool?
+    func isEnabled() async throws -> Bool
+    func isConfigured(host: String, ports: SystemProxyPorts) async throws -> Bool
+    func readActiveDisplay() async throws -> String?
+    func readExceptionsList() async throws -> [String]
+    func setExceptionsList(_ exceptions: [String], installIfNeeded: Bool) async throws
+    func readHelperHealthSnapshot() async -> SystemProxyHelperHealthSnapshot
+}
+
+struct SystemProxyService: SystemProxyControlling {
     private let helperResponseTimeoutNanoseconds: UInt64 = 4_000_000_000
     private let helperLaunchRetryDelayNanoseconds: UInt64 = 250_000_000
     private let helperLaunchRetryAttempts = 4
 
     func apply(enabled: Bool, host: String, ports: SystemProxyPorts) async throws {
         try self.validateHost(host)
-        try await self.ensureHelperReadyForUse(installIfNeeded: true)
+        try await self.ensureHelperReadyForUse(installIfNeeded: enabled)
 
         if enabled {
             let resolvedPorts = try self.validateAndResolvePorts(ports, requiresEnabledPort: true)
-            try await self.invokeMutation { helper, completion in
+            _ = try await self.invokeProxyWrite { helper, completion in
                 helper.setSystemProxy(
                     host: host,
                     httpPort: resolvedPorts.httpPort,
                     httpsPort: resolvedPorts.httpsPort,
-                    socksPort: resolvedPorts.socksPort,
-                    completion: completion)
+                    socksPort: resolvedPorts.socksPort)
+                { success, message in completion(success, success, message) }
             }
         } else {
             try await self.invokeMutation { helper, completion in
                 helper.clearSystemProxy(completion: completion)
             }
+        }
+    }
+
+    func restoreIfDisabled(host: String, ports: SystemProxyPorts) async throws -> Bool {
+        try self.validateHost(host)
+        let resolved = try self.validateAndResolvePorts(ports, requiresEnabledPort: true)
+        // Automatic recovery must not retry an upgrade the user declined.
+        guard try await self.triggerHelperDemandLaunchAndWait() else {
+            throw SystemProxyServiceError.helperNotRegistered
+        }
+        guard try await !self.invokeStateQuery() else { return false }
+        return try await self.invokeProxyWrite { helper, completion in
+            helper.restoreSystemProxyIfDisabled(
+                host: host,
+                httpPort: resolved.httpPort,
+                httpsPort: resolved.httpsPort,
+                socksPort: resolved.socksPort,
+                completion: completion)
+        }
+    }
+
+    func clearMatching(host: String, ports: SystemProxyPorts) async throws -> Bool {
+        // Crash cleanup must not prompt to install a helper.
+        _ = try self.validateAndResolvePorts(ports, requiresEnabledPort: true)
+        return try await self.invokeBooleanQuery { helper, completion in
+            Self.clearMatching(using: helper, host: host, ports: ports, completion: completion)
         }
     }
 
@@ -132,8 +176,8 @@ struct SystemProxyService {
         return try await self.invokeExceptionsQuery()
     }
 
-    func setExceptionsList(_ exceptions: [String]) async throws {
-        try await self.ensureHelperReadyForUse(installIfNeeded: true)
+    func setExceptionsList(_ exceptions: [String], installIfNeeded: Bool) async throws {
+        try await self.ensureHelperReadyForUse(installIfNeeded: installIfNeeded)
         let serialized = self.serializeExceptions(exceptions)
         try await self.invokeMutation { helper, completion in
             helper.setSystemProxyExceptions(serializedExceptions: serialized, completion: completion)
@@ -152,7 +196,7 @@ struct SystemProxyService {
         }
 
         do {
-            try await self.invokeHelperPing()
+            guard try await self.invokeHelperPing() else { throw SystemProxyServiceError.helperNotRegistered }
             return self.healthSnapshot(helperInstalled: true, processRunning: true, error: nil)
         } catch {
             return self.healthSnapshot(helperInstalled: true, processRunning: false, error: error)
@@ -162,8 +206,7 @@ struct SystemProxyService {
     func isConfigured(host: String, ports: SystemProxyPorts) async throws -> Bool {
         try self.validateHost(host)
         let resolvedPorts = try self.validateAndResolvePorts(ports, requiresEnabledPort: true)
-        // Called only when restoring an enabled proxy. Allow the same repair as an explicit toggle.
-        try await self.ensureHelperReadyForUse(installIfNeeded: true)
+        try await self.ensureHelperReadyForUse(installIfNeeded: false)
         return try await self.invokeBooleanQuery { helper, completion in
             helper.isSystemProxyConfigured(
                 host: host,
@@ -216,7 +259,7 @@ struct SystemProxyService {
 
     private func ensureHelperReadyForUse(installIfNeeded: Bool) async throws {
         try await Self.ensureHelperReady(
-            installed: ProxyHelperInstaller.installedHelperIsCurrent(),
+            installed: ProxyHelperInstaller.installedHelperIsCurrent(allowLegacy: !installIfNeeded),
             installIfNeeded: installIfNeeded,
             probe: self.triggerHelperDemandLaunchAndWait,
             install: {
@@ -299,11 +342,10 @@ struct SystemProxyService {
         return bundlePath.hasPrefix("/Applications/") && bundlePath.hasSuffix(".app")
     }
 
-    private func triggerHelperDemandLaunchAndWait() async throws -> Bool {
+    func triggerHelperDemandLaunchAndWait() async throws -> Bool {
         for attempt in 0..<self.helperLaunchRetryAttempts {
             do {
-                try await self.invokeHelperPing()
-                return true
+                return try await self.invokeHelperPing()
             } catch {
                 guard self.isHelperConnectionFailure(error) else { throw error }
             }
@@ -315,10 +357,11 @@ struct SystemProxyService {
         return false
     }
 
-    private func invokeHelperPing() async throws {
+    private func invokeHelperPing() async throws -> Bool {
         try await self.invokeHelperOnce { helper, completion in
             helper.ping { success, message in
-                completion(Self.mapHelperResult(success: success, message: message, value: ()))
+                completion(Self.mapHelperResult(
+                    success: success, message: message, value: message == String(ProxyHelperConstants.helperVersion)))
             }
         }
     }
@@ -340,10 +383,27 @@ struct SystemProxyService {
         }
     }
 
+    private func invokeProxyWrite(
+        _ invoke: @escaping (ProxyHelperProtocol, @escaping (Bool, Bool, String?) -> Void) -> Void) async throws
+        -> Bool
+    {
+        try Task.checkCancellation()
+        do {
+            return try await self.invokeHelperOnce { helper, completion in
+                invoke(helper) { success, applied, message in
+                    completion(Self.mapHelperResult(success: success, message: message, value: applied))
+                }
+            }
+        } catch {
+            guard self.isHelperConnectionFailure(error) else { throw error }
+            throw UnconfirmedProxyWrite(cause: error)
+        }
+    }
+
     private func invokeMutation(
         _ invoke: @escaping (ProxyHelperProtocol, @escaping (Bool, String?) -> Void) -> Void) async throws
     {
-        try await self.invokeHelper { helper, completion in
+        try await self.invokeHelperOnce { helper, completion in
             invoke(helper) { success, message in
                 completion(Self.mapHelperResult(success: success, message: message, value: ()))
             }
@@ -485,33 +545,51 @@ struct SystemProxyService {
         }
     }
 
-    func clearBlocking(host: String, ports: SystemProxyPorts, timeout: TimeInterval) -> Bool {
+    /// V3 replies to ping with no version. Its global clear is only safe for a
+    /// previously owned target when every enabled service still matches.
+    static func clearMatching(
+        using helper: ProxyHelperProtocol,
+        host: String,
+        ports: SystemProxyPorts,
+        completion: @escaping (Bool, Bool, String?) -> Void)
+    {
+        let http = ports.httpPort ?? 0
+        let https = ports.httpsPort ?? 0
+        let socks = ports.socksPort ?? 0
+        helper.ping { success, version in
+            guard success else { return completion(false, false, version) }
+            if version == String(ProxyHelperConstants.helperVersion) {
+                helper.clearMatchingSystemProxy(
+                    host: host, httpPort: http, httpsPort: https, socksPort: socks, completion: completion)
+            } else if version == nil {
+                helper.isSystemProxyConfigured(host: host, httpPort: http, httpsPort: https, socksPort: socks)
+                    { success, matches, message in
+                        guard success, matches else { return completion(success, false, message) }
+                        helper.clearSystemProxy { cleared, error in completion(cleared, cleared, error) }
+                    }
+            } else {
+                completion(false, false, "Unsupported helper version.")
+            }
+        }
+    }
+
+    func clearBlocking(host: String, ports: SystemProxyPorts, timeout: TimeInterval) -> Bool? {
         guard ports.hasEnabledPort else { return false }
         let semaphore = DispatchSemaphore(value: 0)
-        let cleared = OSAllocatedUnfairLock(initialState: false)
+        let cleared = OSAllocatedUnfairLock<Bool?>(initialState: nil)
         let deadline = DispatchTime.now() + timeout
         let connection = self.makeConnection()
         defer { connection.invalidate() }
         guard let helper = connection.remoteObjectProxyWithErrorHandler({ _ in
             semaphore.signal()
-        }) as? ProxyHelperProtocol else { return false }
+        }) as? ProxyHelperProtocol else { return nil }
 
-        helper.isSystemProxyConfigured(
-            host: host,
-            httpPort: ports.httpPort ?? 0,
-            httpsPort: ports.httpsPort ?? 0,
-            socksPort: ports.socksPort ?? 0)
-        { success, matches, _ in
-            guard success, matches, DispatchTime.now() < deadline else {
-                semaphore.signal()
-                return
-            }
-            helper.clearSystemProxy { success, _ in
-                cleared.withLock { $0 = success }
-                semaphore.signal()
-            }
+        Self.clearMatching(using: helper, host: host, ports: ports) { success, matches, _ in
+            if success { cleared.withLock { $0 = matches } }
+            semaphore.signal()
         }
-        return semaphore.wait(timeout: deadline) == .success && cleared.withLock { $0 }
+        guard semaphore.wait(timeout: deadline) == .success else { return nil }
+        return cleared.withLock { $0 }
     }
 
     private func makeConnection() -> NSXPCConnection {

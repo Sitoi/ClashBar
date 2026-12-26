@@ -487,14 +487,14 @@ extension AppViewModel {
         }
 
         do {
+            let client = self.apiClient
             let enabled = try await readSystemProxyEnabledState()
-            guard !self.showsDashboard, self.coreActionState != .stopping, !Task.isCancelled else { return }
-            isSystemProxyEnabled = enabled
-            if enabled {
-                systemProxyActiveDisplay = try await readSystemProxyActiveDisplay()
-            } else {
-                systemProxyActiveDisplay = nil
-            }
+            let display = enabled ? try await self.readSystemProxyActiveDisplay() : nil
+            guard !self.showsDashboard, self.coreActionState != .stopping, !Task.isCancelled,
+                  self.canUseController, client === self.apiClient, self.systemProxyReleaseTask == nil,
+                  self.hasSystemProxyOpenIntent else { return }
+            self.isSystemProxyEnabled = enabled
+            self.systemProxyActiveDisplay = display
             await self.refreshSystemProxyExceptionsFromSystemIfPossible()
             await self.refreshSystemProxyHelperRuntimeSnapshot()
             self.systemProxyHelperFailureReason = nil

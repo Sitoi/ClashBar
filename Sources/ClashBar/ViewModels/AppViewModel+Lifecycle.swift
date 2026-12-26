@@ -12,11 +12,6 @@ extension AppViewModel {
         let autoTestGroupLatencies: Bool
     }
 
-    private enum CoreTransitionKind {
-        case stop
-        case restart
-    }
-
     func startCore(trigger: StartTrigger = .manual) async {
         guard !self.showsDashboard, !self.isCoreActionProcessing, !self.processManager.isRunning else { return }
         if trigger == .manual {
@@ -32,18 +27,20 @@ extension AppViewModel {
             self.networkAutoStartTask?.cancel()
             self.shouldResumeCoreAfterNetworkRecovery = false
         }
-        let recoverySnapshotBeforeStop = self.currentCoreFeatureRecoverySnapshot()
         coreActionState = .stopping
         defer { coreActionState = .idle }
-        await self.prepareCoreFeatureRecoveryBeforeCoreTransition(
-            fallbackRecovery: recoverySnapshotBeforeStop,
-            transitionKind: .stop,
-            disableRuntimeTunBeforeStop: trigger == .networkLoss)
+        do {
+            try await self.prepareCoreFeatureRecoveryBeforeCoreTransition()
+        } catch {
+            return
+        }
         self.cancelDeferredEditableSettingsOverlaySync()
         cancelProviderRefresh(reason: "stop requested")
         await self.processManager.stop()
         guard !self.processManager.isRunning else {
             self.appendLog(level: "error", message: self.tr("app.core.error.stop_failed"))
+            self.coreActionState = .restarting
+            await self.restoreCoreFeaturesAfterStartupIfNeeded()
             return
         }
         self.finishCoreStop()
@@ -53,6 +50,7 @@ extension AppViewModel {
         self.clearStoppedCoreState()
         self.preserveLocalSettingsOnNextSync = false
         self.startupErrorMessage = nil
+        self.isTunEnabled = false
         self.statusText = "Stopped"
         self.apiStatus = .unknown
     }
@@ -65,6 +63,9 @@ extension AppViewModel {
     func launchSelectedCore(trigger: ProviderRefreshTrigger) async {
         self.coreActionState = trigger == .start ? .starting : .restarting
         defer { self.coreActionState = .idle }
+        if !self.processManager.isRunning, self.managedSystemProxy != nil || self.statusText == "Running" {
+            await self.recoverFeaturesAfterCoreExit()
+        }
         guard let path = await self.resolveSelectedConfigPath() else {
             self.reportLaunchFailure(self.tr("log.start.no_config"), trigger: trigger)
             return
@@ -88,6 +89,7 @@ extension AppViewModel {
             self.appendLog(
                 level: "error",
                 message: self.tr("log.config.apply_failed", file.lastPathComponent, reason))
+            if !self.processManager.isRunning { await self.recoverFeaturesAfterCoreExit() }
             // Only an already verified original child may stand in for a rollback.
             if let attempted, !(error is MihomoBinaryResolutionError),
                !self.processManager.isRunning || self.canUseController
@@ -103,6 +105,7 @@ extension AppViewModel {
                     }
                 } catch {
                     guard !error.isRequestCancellation, !Task.isCancelled else { return }
+                    if !self.processManager.isRunning { await self.recoverFeaturesAfterCoreExit() }
                     let failure = self.tr("log.config.recovery_failed", self.coreErrorMessage(error))
                     self.reportLaunchFailure("\(reason)\n\(failure)", trigger: trigger)
                     return
@@ -144,9 +147,19 @@ extension AppViewModel {
         self.startupErrorMessage = message
     }
 
+    func withProxyCleanupWarning(_ message: String) -> String {
+        guard !self.processManager.isRunning, let target = self.managedSystemProxy else { return message }
+        let ports = Set([target.ports.httpPort, target.ports.httpsPort, target.ports.socksPort].compactMap(\.self))
+        let host = target.host.contains(":") && !target.host.hasPrefix("[") ? "[\(target.host)]" : target.host
+        let display = ports.sorted().map { "\(host):\($0)" }.joined(separator: ", ")
+        return message + "\n\n" + self.tr("app.system_proxy.cleanup_failed") + "\n" + display
+    }
+
     private func reportLaunchFailure(_ reason: String, trigger: ProviderRefreshTrigger) {
         let starting = trigger == .start
-        let message = self.tr(starting ? "log.start.failed" : "log.restart.failed", reason)
+        let message = self.withProxyCleanupWarning(self.tr(
+            starting ? "log.start.failed" : "log.restart.failed",
+            reason))
         self.markLaunchFailure(message)
         self.appendLog(level: "error", message: message)
         self.presentCoreFailureAlert(
@@ -190,12 +203,13 @@ extension AppViewModel {
 
         self.cancelProviderRefresh(reason: "restart requested")
         if self.processManager.isRunning {
-            await self.prepareCoreFeatureRecoveryBeforeCoreTransition(
-                fallbackRecovery: self.currentCoreFeatureRecoverySnapshot(),
-                transitionKind: .restart,
-                disableRuntimeTunBeforeStop: false)
+            try await self.prepareCoreFeatureRecoveryBeforeCoreTransition()
             await self.processManager.stop()
-            guard !self.processManager.isRunning else { throw LocalControllerError.stopFailed }
+            guard !self.processManager.isRunning else {
+                await self.restoreCoreFeaturesAfterStartupIfNeeded()
+                throw LocalControllerError.stopFailed
+            }
+            self.isTunEnabled = false
         }
         self.cancelDeferredEditableSettingsOverlaySync()
         self.cancelPolling()
@@ -311,11 +325,11 @@ extension AppViewModel {
     func shutdownForTermination() {
         self.prepareForTermination()
         guard self.hasStartedLocalSession, !self.isRemoteOnly else { return }
-        let cleared = self.managedSystemProxy.map {
+        let cleared = self.managedSystemProxy.flatMap {
             self.systemProxyService.clearBlocking(host: $0.host, ports: $0.ports, timeout: 2.0)
-        } ?? false
-        self.defaults.set(cleared, forKey: self.systemProxyEnabledOnQuitKey)
-        self.managedSystemProxy = nil
+        }
+        self.defaults.set(cleared == true, forKey: self.systemProxyEnabledOnQuitKey)
+        if cleared != nil { self.managedSystemProxy = nil }
         self.processManager.stopImmediately()
     }
 
@@ -478,82 +492,53 @@ extension AppViewModel {
         -> EditableSettingsSnapshot
     {
         guard let recovery = self.pendingCoreFeatureRecoveryState, recovery.tunEnabled else { return overlay }
-        return overlay.withTunEnabled(true)
+        return overlay.withTunEnabled(self.networkReachabilityStatus != .offline)
     }
 
-    private func currentCoreFeatureRecoverySnapshot() -> CoreFeatureRecoveryState {
-        self.mergeCoreFeatureRecoveryStates(
-            CoreFeatureRecoveryState(
-                systemProxyEnabled: self.isSystemProxyEnabled,
-                tunEnabled: self.isTunEnabled),
-            self.pendingCoreFeatureRecoveryState)
-    }
-
-    private func mergeCoreFeatureRecoveryStates(
-        _ first: CoreFeatureRecoveryState?,
-        _ second: CoreFeatureRecoveryState?) -> CoreFeatureRecoveryState
-    {
-        CoreFeatureRecoveryState(
-            systemProxyEnabled: (first?.systemProxyEnabled ?? false) || (second?.systemProxyEnabled ?? false),
-            tunEnabled: (first?.tunEnabled ?? false) || (second?.tunEnabled ?? false))
-    }
-
-    private func prepareCoreFeatureRecoveryBeforeCoreTransition(
-        fallbackRecovery: CoreFeatureRecoveryState,
-        transitionKind: CoreTransitionKind,
-        disableRuntimeTunBeforeStop: Bool) async
-    {
-        let runtimeRunningBeforeTransition = self.isRuntimeRunning
-        let capturedRecovery = CoreFeatureRecoveryState(
-            systemProxyEnabled: runtimeRunningBeforeTransition && self.isSystemProxyEnabled,
-            tunEnabled: runtimeRunningBeforeTransition && self.isTunEnabled)
-
-        let baseRecovery: CoreFeatureRecoveryState = if capturedRecovery.shouldRecoverAnyFeature {
-            capturedRecovery
-        } else {
-            fallbackRecovery
-        }
-
-        let recovery = self.mergeCoreFeatureRecoveryStates(baseRecovery, self.pendingCoreFeatureRecoveryState)
-        self.pendingCoreFeatureRecoveryState = recovery.shouldRecoverAnyFeature ? recovery : nil
-
-        if runtimeRunningBeforeTransition, recovery.tunEnabled {
-            if transitionKind == .stop, disableRuntimeTunBeforeStop {
-                do {
-                    try await self.applyTunRuntimeChange(enabled: false)
-                } catch {
-                    self.appendLog(
-                        level: "error",
-                        message: self.tr("log.tun.toggle_failed", self.tunErrorMessage(error)))
-                }
-            }
+    /// A stopped child cannot serve the proxy, even when the UI still shows it as enabled.
+    func recoverFeaturesAfterCoreExit() async {
+        guard !self.processManager.isRunning else { return }
+        if !self.showsDashboard, self.isTunEnabled {
+            self.pendingCoreFeatureRecoveryState = CoreFeatureRecoveryState(
+                systemProxyEnabled: self.pendingCoreFeatureRecoveryState?.systemProxyEnabled == true,
+                tunEnabled: true)
             self.isTunEnabled = false
-            self.appendLog(level: "info", message: self.tr("log.tun.toggled", self.tr("log.tun.disabled")))
         }
-
-        guard self.isSystemProxyEnabled else { return }
-        self.isProxySyncing = true
-        defer { self.isProxySyncing = false }
-
         do {
-            let cleared = try await self.releaseManagedSystemProxy()
-            self.isSystemProxyEnabled = false
-            self.systemProxyActiveDisplay = nil
-            guard cleared else {
-                self.pendingCoreFeatureRecoveryState = recovery.tunEnabled
-                    ? CoreFeatureRecoveryState(systemProxyEnabled: false, tunEnabled: true) : nil
-                return
-            }
-            self.clearSystemProxyOpenFailureHint()
-            self.appendLog(
-                level: "info",
-                message: self.tr("log.system_proxy.toggled", self.tr("log.system_proxy.disabled")))
+            try await self.prepareCoreFeatureRecoveryBeforeCoreTransition()
         } catch {
-            self.appendLog(
-                level: "error",
-                message: self.tr("log.system_proxy.toggle_failed", self.systemProxyErrorMessage(error)))
-            await self.refreshSystemProxyHelperStatus()
-            await self.refreshSystemProxyStatus()
+            // The helper may have failed transiently. Keep ownership until cleanup succeeds.
+            guard !self.processManager.isRunning, self.managedSystemProxy != nil else { return }
+            try? await self.prepareCoreFeatureRecoveryBeforeCoreTransition()
+        }
+    }
+
+    private func prepareCoreFeatureRecoveryBeforeCoreTransition() async throws {
+        let tun = self.pendingCoreFeatureRecoveryState?
+            .tunEnabled == true || (!self.showsDashboard && self.isTunEnabled)
+        var proxy = self.pendingCoreFeatureRecoveryState?.systemProxyEnabled == true
+        if self.managedSystemProxy != nil {
+            self.isProxySyncing = true
+            defer { self.isProxySyncing = false }
+            do {
+                proxy = try await self.releaseManagedSystemProxy()
+                self.clearSystemProxyOpenFailureHint()
+            } catch {
+                self.updateSystemProxyOpenFailureHint(for: error)
+                self.appendLog(
+                    level: "error",
+                    message: self.tr("log.system_proxy.toggle_failed", self.systemProxyErrorMessage(error)))
+                throw error
+            }
+        }
+        let recovery = CoreFeatureRecoveryState(systemProxyEnabled: proxy, tunEnabled: tun)
+        self.pendingCoreFeatureRecoveryState = recovery.shouldRecoverAnyFeature ? recovery : nil
+        if !self.showsDashboard, self.isTunEnabled, self.canUseController {
+            do {
+                try await self.disableTunBeforeStop()
+            } catch {
+                self.appendLog(level: "error", message: self.tr("log.tun.toggle_failed", self.tunErrorMessage(error)))
+            }
         }
     }
 
@@ -572,10 +557,10 @@ extension AppViewModel {
             self.pendingCoreFeatureRecoveryState = nil
             return
         }
-        guard self.isRuntimeRunning else { return }
-
-        if self.networkReachabilityStatus == .offline {
-            return
+        guard !self.showsDashboard, self.canUseController, self.networkReachabilityStatus != .offline,
+              let client = try? self.clientOrThrow() else { return }
+        func stillCurrent() -> Bool {
+            self.canUseController && !self.showsDashboard && self.apiClient === client && !Task.isCancelled
         }
 
         var remainingSystemProxyRecovery = recovery.systemProxyEnabled
@@ -585,19 +570,21 @@ extension AppViewModel {
             var tunRestored = false
             do {
                 let runtimeConfig = try await self.fetchRuntimeConfigSnapshot()
+                guard stillCurrent() else { return }
                 if runtimeConfig.tunEnabled != true {
+                    try await self.ensureTunPermissions(requestIfMissing: false)
+                    guard stillCurrent() else { return }
                     try await self.patchTunConfig(enable: true)
                     try await self.verifyTunRuntimeState(expectedEnabled: true)
-                    tunRestored = true
-                } else if self.isTunEnabled {
-                    tunRestored = true
                 }
+                tunRestored = true
             } catch {
                 self.appendLog(
                     level: "error",
                     message: self.tr("log.tun.toggle_failed", self.tunErrorMessage(error)))
             }
 
+            guard stillCurrent() else { return }
             if tunRestored {
                 self.isTunEnabled = true
                 self.persistEditableSettingsSnapshot()
@@ -612,11 +599,15 @@ extension AppViewModel {
 
             do {
                 let target = try await self.resolveSystemProxyTargetFromRuntimeConfig()
-                let isAlreadyConfigured = try await self.isSystemProxyConfigured(
-                    host: target.host,
-                    ports: target.ports)
-                if !isAlreadyConfigured {
-                    try await self.applySystemProxy(enabled: true, host: target.host, ports: target.ports)
+                guard stillCurrent() else { return }
+                let restored = try await self.applySystemProxy(
+                    enabled: true, host: target.host, ports: target.ports, onlyIfDisabled: true)
+                guard stillCurrent() else { return }
+                guard restored else {
+                    // A different service took over while the core was down.
+                    self.pendingCoreFeatureRecoveryState = remainingTunRecovery
+                        ? CoreFeatureRecoveryState(systemProxyEnabled: false, tunEnabled: true) : nil
+                    return
                 }
                 self.isSystemProxyEnabled = true
                 self.clearSystemProxyOpenFailureHint()
@@ -637,6 +628,7 @@ extension AppViewModel {
             }
         }
 
+        guard stillCurrent() else { return }
         let remaining = CoreFeatureRecoveryState(
             systemProxyEnabled: remainingSystemProxyRecovery,
             tunEnabled: remainingTunRecovery)

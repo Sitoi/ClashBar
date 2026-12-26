@@ -26,7 +26,12 @@ enum TunPermissionServiceError: LocalizedError {
     }
 }
 
-struct TunPermissionService {
+protocol TunPermissionChecking: Sendable {
+    func grantPermissions(binaryPath: String) async throws
+    func validateCurrentPermissions(binaryPath: String) throws
+}
+
+struct TunPermissionService: TunPermissionChecking {
     func hasRequiredPermissions(binaryPath: String) -> Bool {
         let normalizedPath = binaryPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedPath.isEmpty else { return false }

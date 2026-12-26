@@ -158,7 +158,18 @@ final class AppViewModel: ObservableObject {
         set { self.proxyStore.isRuleProvidersRefreshing = newValue }
     }
 
-    var managedSystemProxy: (host: String, ports: SystemProxyPorts)?
+    var systemProxyReleaseTask: Task<Bool, Error>?
+    let managedSystemProxyKey = "clashbar.system_proxy.cleanup_target"
+    var managedSystemProxy: ManagedProxyTarget? {
+        didSet {
+            if let managedSystemProxy {
+                self.encodeToDefaults(managedSystemProxy, key: self.managedSystemProxyKey)
+            } else {
+                self.defaults.removeObject(forKey: self.managedSystemProxyKey)
+            }
+        }
+    }
+
     @Published var isSystemProxyEnabled: Bool = false
     @Published var systemProxyEnableIntentInFlight: Bool = false
     @Published var systemProxyHelperFailureReason: SystemProxyHelperFailureReason?
@@ -383,8 +394,8 @@ final class AppViewModel: ObservableObject {
 
     let processManager: any MihomoControlling
     let configService: ConfigService
-    let systemProxyService: SystemProxyService
-    let tunPermissionService: TunPermissionService
+    let systemProxyService: any SystemProxyControlling
+    let tunPermissionService: any TunPermissionChecking
     let launchAtLoginService: AppLaunchService
     let workingDirectoryManager: WorkingDirectoryManager
     let networkReachabilityMonitor: NetworkReachabilityMonitor

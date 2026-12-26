@@ -53,7 +53,7 @@ extension AppViewModel {
             wasRunning: self.processManager.isRunning,
             configName: self.configService.selectedConfig?.lastPathComponent,
             settings: settings,
-            systemProxyEnabled: self.isSystemProxyEnabled,
+            systemProxyEnabled: self.managedSystemProxy != nil,
             tunStack: self.isRemoteTarget ? preview?.tunStack : self.tunStack,
             selections: selections)
     }
@@ -111,7 +111,7 @@ extension AppViewModel {
         defer { self.coreActionState = .idle }
         self.cancelProxyPortsAutoSave()
         self.cancelDeferredEditableSettingsOverlaySync()
-        if self.isSystemProxyEnabled {
+        if self.managedSystemProxy != nil {
             do {
                 state.systemProxyEnabled = try await self.releaseManagedSystemProxy()
                 self.isSystemProxyEnabled = false
