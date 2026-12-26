@@ -26,15 +26,18 @@ struct RulesTabView: TranslatingView {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     Color.clear.frame(width: T.rowTextOffset, height: 0)
-                    Text(self.tr("ui.rules.column.target_type"))
+                    Text(self
+                        .tr(self.viewModel.groupByPolicy ? "ui.rules.column.policy" : "ui.rules.column.target_type"))
                         .font(.app(size: T.FontSize.caption, weight: .medium))
                         .foregroundStyle(nativeSecondaryLabel)
                         .frame(width: self.targetWidth, alignment: .leading)
                         .padding(.trailing, T.space6)
-                    Text(self.tr("ui.rules.column.policy"))
-                        .font(.app(size: T.FontSize.caption, weight: .medium))
-                        .foregroundStyle(nativeSecondaryLabel)
-                        .frame(width: self.policyWidth, alignment: .leading)
+                    if !self.viewModel.groupByPolicy {
+                        Text(self.tr("ui.rules.column.policy"))
+                            .font(.app(size: T.FontSize.caption, weight: .medium))
+                            .foregroundStyle(nativeSecondaryLabel)
+                            .frame(width: self.policyWidth, alignment: .leading)
+                    }
                     Text(self.tr("ui.rules.column.stats"))
                         .font(.app(size: T.FontSize.caption, weight: .medium))
                         .foregroundStyle(nativeSecondaryLabel)
@@ -98,7 +101,7 @@ struct RulesTabView: TranslatingView {
             self.rulesPolicyMenu
             self.rulesStatChip(
                 title: self.tr("ui.rule.stats.sets"),
-                value: "\(self.proxyStore.providerRuleCount)")
+                value: self.proxyStore.providerRuleCount)
         } actions: {
             self.rulesGroupToggle
             self.rulesRefreshButton
@@ -121,7 +124,6 @@ struct RulesTabView: TranslatingView {
         return self.compactTopIcon(
             grouped ? "rectangle.3.group.fill" : "list.bullet",
             label: self.tr("ui.rules.group.toggle"),
-            size: T.listActionSize,
             toneOverride: T.accent,
             selected: grouped)
         {
@@ -191,7 +193,8 @@ struct RulesTabView: TranslatingView {
                     .background(nativeBadgeCapsule())
             }
             .padding(.horizontal, T.space4)
-            .frame(height: T.rowHeight)
+            .frame(height: T.sectionHeaderHeight)
+            .contentShape(Rectangle())
             .background(nativeHoverRowBackground(hovered))
         }
         .buttonStyle(.plain)
@@ -205,25 +208,29 @@ struct RulesTabView: TranslatingView {
         }
     }
 
-    func rulesStatChip(title: String, value: String) -> some View {
-        HStack(spacing: T.space4) {
+    func rulesStatChip(title: String, value: Int) -> some View {
+        let format = IntegerFormatStyle<Int>.number.notation(.compactName)
+            .precision(.significantDigits(1...3)).locale(Locale(identifier: self.language.localeIdentifier))
+        return HStack(spacing: T.space4) {
             Text(title)
                 .font(.app(size: T.FontSize.caption, weight: .semibold))
                 .foregroundStyle(nativeSecondaryLabel)
-            Text(value)
+            Text(value >= 100_000 ? value.formatted(format) : String(value))
                 .font(.app(size: T.FontSize.callout, weight: .semibold).monospacedDigit())
                 .foregroundStyle(nativePrimaryLabel)
         }
         .lineLimit(1)
         .minimumScaleFactor(T.minimumScale)
         .frame(width: T.listAccessoryWidth)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title) \(value)")
+        .help("\(title) \(value)")
     }
 
     var rulesRefreshButton: some View {
         self.compactTopIcon(
             "arrow.clockwise",
             label: self.tr("ui.action.refresh"),
-            size: T.listActionSize,
             toneOverride: T.accent,
             isLoading: self.proxyStore.isRuleProvidersRefreshing)
         {
@@ -241,11 +248,13 @@ struct RulesTabView: TranslatingView {
     {
         let hovered = self.hoveredRuleKey == rowKey
         let typeText = (rule.type.trimmedNonEmpty ?? self.tr("ui.common.na")).uppercased()
-        let targetText = rule.payload.trimmedNonEmpty ?? self.tr("ui.common.na")
+        let fallback = typeText == "MATCH" || typeText == "FINAL"
+        let targetText = rule.payload.trimmedNonEmpty
+            ?? self.tr(fallback ? "ui.rules.remaining_traffic" : "ui.common.na")
         let policyText = rule.proxy.trimmedNonEmpty ?? self.tr("ui.common.na")
         let iconSpec = self.ruleTypeIcon(for: typeText)
         let badge = self.rulePolicyBadge(for: policyText)
-        let stats = self.ruleStats(payload: targetText, providerLookup: providerLookup)
+        let stats = self.ruleStats(payload: rule.payload ?? "", providerLookup: providerLookup)
 
         return HStack(spacing: 0) {
             Image(systemName: iconSpec.symbol)
@@ -287,9 +296,13 @@ struct RulesTabView: TranslatingView {
             }
 
             VStack(alignment: .trailing, spacing: T.space1) {
-                Text(stats.hasProvider ? "\(stats.count)" : "—")
-                    .font(.app(size: T.FontSize.callout))
-                    .foregroundStyle(stats.hasProvider ? nativePrimaryLabel : nativeTertiaryLabel)
+                if stats.hasProvider {
+                    Text("\(stats.count)")
+                        .font(.app(size: T.FontSize.callout))
+                        .foregroundStyle(nativePrimaryLabel)
+                        .lineLimit(1)
+                        .minimumScaleFactor(T.minimumScale)
+                }
                 if let updatedText = stats.updatedText {
                     Text(updatedText)
                         .font(.app(size: T.FontSize.caption, weight: .regular))
@@ -307,17 +320,12 @@ struct RulesTabView: TranslatingView {
     }
 
     func ruleTypeIcon(for type: String) -> (symbol: String, color: Color) {
-        let lower = type.lowercased()
-        if lower.contains("ipcidr") {
-            return ("globe.americas.fill", T.downloadColor)
+        switch RulesTypeFilter.category(for: type) {
+        case .ip: ("globe.americas.fill", T.downloadColor)
+        case .domain: ("network", T.accent)
+        case .ruleSet: ("list.bullet.rectangle.fill", T.uploadColor)
+        case .all, .other: ("circle.grid.2x2.fill", self.nativeSecondaryLabel)
         }
-        if lower.contains("domain") || lower.contains("suffix") || lower.contains("keyword") {
-            return ("network", T.accent)
-        }
-        if lower.contains("ruleset") || lower.contains("rule-set") {
-            return ("list.bullet.rectangle.fill", T.uploadColor)
-        }
-        return ("circle.grid.2x2.fill", nativeSecondaryLabel)
     }
 
     func rulePolicyBadge(for policy: String) -> (symbol: String?, color: Color) {

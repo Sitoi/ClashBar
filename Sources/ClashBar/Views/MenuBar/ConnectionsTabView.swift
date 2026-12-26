@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 // swiftlint:disable:next type_name
@@ -14,20 +13,10 @@ struct ConnectionsTabView: TranslatingView {
     @StateObject private var viewModel = ConnectionsViewModel()
 
     private enum ConnectionsLayout {
-        static let topLineSpacing: CGFloat = T.space2
-        static let topMetaSpacing: CGFloat = T.space4
         static let secondLineSpacing: CGFloat = T.space4
         static let rowLineHeight: CGFloat = 16
-        static let topRuleMinWidth: CGFloat = 26
-        static let topPayloadMinWidth: CGFloat = 14
         static let rowContentWidth = T.contentWidth - T.rowTextOffset
     }
-
-    private static let textWidthCache: NSCache<NSString, NSNumber> = {
-        let cache = NSCache<NSString, NSNumber>()
-        cache.countLimit = 512
-        return cache
-    }()
 
     var body: some View {
         let connections = self.viewModel.visibleConnections
@@ -102,8 +91,7 @@ struct ConnectionsTabView: TranslatingView {
             self.compactTopIcon(
                 "xmark.circle",
                 label: self.tr("ui.action.close_all"),
-                warning: true,
-                size: T.listActionSize)
+                warning: true)
             {
                 await self.appViewModel.closeAllConnections()
             }
@@ -144,10 +132,7 @@ struct ConnectionsTabView: TranslatingView {
         let upText = ValueFormatter.bytesCompactNoSpace(conn.upload ?? 0)
         let downText = ValueFormatter.bytesCompactNoSpace(conn.download ?? 0)
         let parsedRule = self.parseConnectionRule(conn.rule)
-        let ruleTypeText = self.connectionRuleTypeText(conn.rule, fallback: parsedRule?.type)
-        let rulePayloadText = conn.rulePayload.trimmedNonEmpty
-            ?? parsedRule?.payload.trimmedNonEmpty
-            ?? "--"
+        let rulePayload = conn.rulePayload.trimmedNonEmpty ?? parsedRule?.payload.trimmedNonEmpty
 
         return HStack(alignment: .top, spacing: T.space6) {
             Image(systemName: visual.symbol)
@@ -159,7 +144,7 @@ struct ConnectionsTabView: TranslatingView {
                     alignment: .center)
 
             VStack(alignment: .leading, spacing: T.space1) {
-                self.connectionRowTopLine(host: hostText, ruleType: ruleTypeText, rulePayload: rulePayloadText)
+                self.connectionRowTopLine(host: hostText, rule: parsedRule?.type, payload: rulePayload)
                 self.connectionRowMetrics(time: timeText, network: networkType, up: upText, down: downText)
                 HStack(spacing: T.space6) {
                     self.connectionsChainsLine(parts: self.connectionChainsParts(conn.chains))
@@ -168,39 +153,36 @@ struct ConnectionsTabView: TranslatingView {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, T.space4)
-        .padding(.vertical, T.space4)
+        .menuRowPadding(vertical: T.space4)
+        .contentShape(Rectangle())
         .background(nativeHoverRowBackground(hovered))
         .onHover { self.viewModel.hoveredConnectionID = self.nextHovered(
             current: self.viewModel.hoveredConnectionID, target: conn.id, isHovering: $0) }
         .contextMenu { self.connectionRowContextMenu(conn) }
     }
 
-    private func connectionRowTopLine(host: String, ruleType: String, rulePayload: String) -> some View {
-        let layout = self.connectionsTopLineLayout(
-            totalWidth: ConnectionsLayout.rowContentWidth,
-            ruleText: ruleType,
-            payloadText: rulePayload)
-
-        return HStack(spacing: ConnectionsLayout.topLineSpacing) {
+    private func connectionRowTopLine(host: String, rule: String?, payload: String?) -> some View {
+        HStack(spacing: T.space6) {
             Text(host)
                 .font(.app(size: T.FontSize.body, weight: .semibold))
                 .foregroundStyle(nativePrimaryLabel)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(width: layout.hostWidth, alignment: .leading)
+                .frame(minWidth: ConnectionsLayout.rowContentWidth / 2, maxWidth: .infinity, alignment: .leading)
                 .help(host)
 
-            HStack(spacing: ConnectionsLayout.topMetaSpacing) {
-                self.connectionsTopBadge(text: ruleType)
-                    .frame(width: layout.ruleWidth, alignment: .trailing)
-                self.connectionsTopPayload(text: rulePayload)
-                    .frame(width: layout.payloadWidth, alignment: .trailing)
+            if rule != nil || payload != nil {
+                HStack(spacing: T.space4) {
+                    if let rule { Text(rule).fontWeight(.medium) }
+                    if let payload { Text(payload) }
+                }
+                .font(.app(size: T.FontSize.caption))
+                .foregroundStyle(self.nativeSecondaryLabel)
+                .minimumScaleFactor(T.minimumScale)
+                .layoutPriority(1)
+                .help([rule, payload].compactMap(\.self).joined(separator: " "))
             }
-            .frame(
-                width: layout.ruleWidth + ConnectionsLayout.topMetaSpacing + layout.payloadWidth,
-                alignment: .trailing)
         }
+        .lineLimit(1)
+        .truncationMode(.middle)
         .frame(height: ConnectionsLayout.rowLineHeight)
     }
 
@@ -249,6 +231,7 @@ struct ConnectionsTabView: TranslatingView {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(self.tr("ui.action.close_connection"))
+        .help(self.tr("ui.action.close_connection"))
         .foregroundStyle(hovered ? nativeSecondaryLabel : nativeTertiaryLabel)
         .opacity(hovered ? 1 : 0)
     }
@@ -302,25 +285,6 @@ struct ConnectionsTabView: TranslatingView {
         .frame(width: width, alignment: alignment)
     }
 
-    func connectionsTopBadge(text: String) -> some View {
-        Text(text)
-            .font(.app(size: T.FontSize.caption, weight: .semibold))
-            .foregroundStyle(nativeSecondaryLabel)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .minimumScaleFactor(T.minimumScale)
-    }
-
-    func connectionsTopPayload(text: String) -> some View {
-        Text(text)
-            .font(.app(size: T.FontSize.caption, weight: .medium))
-            .foregroundStyle(nativeSecondaryLabel)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .minimumScaleFactor(T.minimumScale)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-
     func connectionsChainsLine(parts: [String]) -> some View {
         let chainText = parts.joined(separator: "  ›  ")
         let displayText = parts.isEmpty ? self.tr("ui.common.na") : chainText
@@ -340,89 +304,6 @@ struct ConnectionsTabView: TranslatingView {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: ConnectionsLayout.rowLineHeight, alignment: .leading)
-    }
-
-    func connectionsTopLineLayout(
-        totalWidth: CGFloat,
-        ruleText: String,
-        payloadText: String) -> (hostWidth: CGFloat, ruleWidth: CGFloat, payloadWidth: CGFloat)
-    {
-        guard totalWidth > 0 else { return (0, 0, 0) }
-
-        let hostMinWidth = floor(totalWidth * 0.5)
-        let metaMaxWidth = max(totalWidth - ConnectionsLayout.topLineSpacing - hostMinWidth, 0)
-
-        var ruleWidth = max(
-            ConnectionsLayout.topRuleMinWidth,
-            self
-                .connectionTextWidth(
-                    ruleText,
-                    size: T.FontSize.caption,
-                    weight: .semibold))
-        var payloadWidth = max(
-            ConnectionsLayout.topPayloadMinWidth,
-            self.connectionTextWidth(
-                payloadText,
-                size: T.FontSize.caption,
-                weight: .medium))
-        let desiredMetaWidth = ruleWidth + ConnectionsLayout.topMetaSpacing + payloadWidth
-
-        if desiredMetaWidth > metaMaxWidth {
-            var overflow = desiredMetaWidth - metaMaxWidth
-
-            let payloadReducible = max(payloadWidth - ConnectionsLayout.topPayloadMinWidth, 0)
-            let payloadReduction = min(overflow, payloadReducible)
-            payloadWidth -= payloadReduction
-            overflow -= payloadReduction
-
-            if overflow > 0 {
-                let ruleReducible = max(ruleWidth - ConnectionsLayout.topRuleMinWidth, 0)
-                let ruleReduction = min(overflow, ruleReducible)
-                ruleWidth -= ruleReduction
-                overflow -= ruleReduction
-            }
-
-            if overflow > 0 {
-                let metaContentWidth = max(metaMaxWidth - ConnectionsLayout.topMetaSpacing, 0)
-                if metaContentWidth <= 0 {
-                    ruleWidth = 0
-                    payloadWidth = 0
-                } else {
-                    let total = max(ruleWidth + payloadWidth, 1)
-                    let ruleRatio = ruleWidth / total
-                    ruleWidth = floor(metaContentWidth * ruleRatio)
-                    payloadWidth = max(metaContentWidth - ruleWidth, 0)
-                }
-            }
-        }
-
-        let metaWidth = ruleWidth + ConnectionsLayout.topMetaSpacing + payloadWidth
-        let hostWidth = max(totalWidth - ConnectionsLayout.topLineSpacing - metaWidth, hostMinWidth)
-        return (hostWidth, ruleWidth, payloadWidth)
-    }
-
-    func connectionTextWidth(_ text: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
-        let cacheKey = "\(text)\0\(size)\0\(weight.rawValue)"
-        if let cached = Self.textWidthCache.object(forKey: cacheKey as NSString) {
-            return CGFloat(truncating: cached)
-        }
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight),
-        ]
-        let width = ceil((text as NSString).size(withAttributes: attributes).width)
-        Self.textWidthCache.setObject(NSNumber(value: Double(width)), forKey: cacheKey as NSString)
-        return width
-    }
-
-    func connectionRuleTypeText(_ raw: String?, fallback: String?) -> String {
-        let candidate = fallback.trimmedNonEmpty ?? raw.trimmedNonEmpty ?? ""
-        guard !candidate.isEmpty else { return "--" }
-
-        let normalized = candidate.uppercased()
-        if normalized == "MATCH" || normalized == "FINAL" {
-            return "--"
-        }
-        return candidate
     }
 
     func connectionChainsParts(_ chains: [String]?) -> [String] {

@@ -19,6 +19,7 @@ struct SystemTabView: TranslatingView {
     let layout: SettingsLayout
     @FocusState private var focusedPort: ProxyPortKey?
     @State private var isExceptionsExpanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func settingsToggleRow(
         _ title: String,
@@ -173,35 +174,6 @@ struct SystemTabView: TranslatingView {
         .disabled(!self.maintenanceActionEnabled)
     }
 
-    func settingsFeedbackBanner(text: String, color: Color, symbol: String) -> some View {
-        HStack(spacing: T.space6) {
-            Image(systemName: symbol)
-                .font(.app(size: T.FontSize.caption, weight: .semibold))
-                .foregroundStyle(color)
-
-            Text(text)
-                .font(.app(size: T.FontSize.caption, weight: .medium))
-                .foregroundStyle(nativePrimaryLabel)
-                .lineLimit(2)
-
-            Spacer(minLength: 0)
-        }
-        .menuRowPadding(vertical: T.space4)
-        .background {
-            RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
-                .fill(nativeControlFill)
-                .overlay {
-                    RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
-                        .stroke(color.opacity(0.26), lineWidth: T.stroke)
-                }
-                .shadow(
-                    color: self.nativeShadow.opacity(T.Shadow.standard.opacity),
-                    radius: T.Shadow.standard.radius,
-                    x: T.Shadow.standard.x,
-                    y: T.Shadow.standard.y)
-        }
-    }
-
     func statusBarModeLabel(_ mode: StatusBarDisplayMode) -> String {
         switch mode {
         case .iconAndSpeed:
@@ -264,19 +236,6 @@ struct SystemTabView: TranslatingView {
 
     var isSystemProxyExceptionsSyncing: Bool {
         self.appViewModel.settingsSyncingKey == "system-proxy-exceptions"
-    }
-
-    var settingsFeedbackState: (message: String, color: Color, symbol: String)? {
-        guard let feedback = SystemTabViewModel.feedbackState(session: appViewModel) else { return nil }
-        let color: Color = switch feedback.kind {
-        case .error:
-            nativeCritical.opacity(T.Opacity.solid)
-        case .warning:
-            nativeWarning.opacity(T.Opacity.solid)
-        case .success:
-            nativePositive.opacity(T.Opacity.solid)
-        }
-        return (feedback.message, color, feedback.symbol)
     }
 
     func editableCoreSettingBinding(_ setting: AppViewModel.EditableCoreSetting) -> Binding<Bool> {
@@ -407,7 +366,9 @@ struct SystemTabView: TranslatingView {
                 }
                 if local { self.proxyExceptions }
             }
-            .animation(.spring(response: 0.30, dampingFraction: 0.80), value: self.isExceptionsExpanded)
+            .animation(
+                self.reduceMotion ? nil : .easeOut(duration: T.AnimationDuration.quick),
+                value: self.isExceptionsExpanded)
 
             if hasConfig {
                 VStack(spacing: 0) {
@@ -496,14 +457,6 @@ struct SystemTabView: TranslatingView {
                     }
                     .padding(.horizontal, T.space4)
                 }
-            }
-        }
-        .overlay(alignment: .top) {
-            if let feedback = settingsFeedbackState {
-                self.settingsFeedbackBanner(
-                    text: feedback.message,
-                    color: feedback.color,
-                    symbol: feedback.symbol)
             }
         }
     }
@@ -608,5 +561,40 @@ struct SystemTabView: TranslatingView {
             }
         }
         .menuRowPadding(vertical: T.space4)
+        .padding(.leading, T.rowTextOffset)
+    }
+}
+
+extension MenuBarRootView {
+    func settingsFeedback(_ feedback: SystemFeedbackState) -> some View {
+        let tint = switch feedback.kind {
+        case .error: T.criticalColor
+        case .warning: T.warningColor
+        case .success: T.positiveColor
+        }
+        return HStack(spacing: T.space6) {
+            Image(systemName: feedback.symbol)
+                .foregroundStyle(tint)
+                .frame(width: T.rowIconWidth)
+            Text(feedback.message)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(feedback.message)
+            Button {
+                switch feedback.kind {
+                case .error: self.appViewModel.settingsErrorMessage = nil
+                case .warning: self.appViewModel.launchAtLoginErrorMessage = nil
+                case .success: self.appViewModel.settingsSavedMessage = nil
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .frame(width: T.rowIconWidth, height: T.rowIconWidth)
+                    .contentShape(Rectangle())
+            }
+            .foregroundStyle(self.nativeSecondaryLabel)
+            .buttonStyle(.plain)
+            .accessibilityLabel(self.tr("ui.action.close"))
+        }
+        .font(.app(size: T.FontSize.caption, weight: .medium))
     }
 }

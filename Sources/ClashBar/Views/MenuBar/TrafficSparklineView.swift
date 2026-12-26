@@ -11,20 +11,20 @@ struct TrafficSparklineView: View {
     var body: some View {
         let peak = max(1, self.downValues.max() ?? 0, self.upValues.max() ?? 0)
         Canvas { context, size in
-            let inset: CGFloat = 4
+            let inset = T.space4
             let baseline = size.height - inset
-            let step = (size.width - 2 * inset) / CGFloat(max(1, self.capacity - 1))
+            let endX = size.width - inset
+            let step = endX / CGFloat(max(1, self.capacity - 1))
             var grid = Path()
             for fraction in [0.25, 0.5, 0.75] {
                 let y = baseline - (baseline - inset) * fraction
-                grid.move(to: CGPoint(x: inset, y: y))
-                grid.addLine(to: CGPoint(x: size.width - inset, y: y))
+                grid.move(to: CGPoint(x: 0, y: y))
+                grid.addLine(to: CGPoint(x: endX, y: y))
             }
-            context.stroke(grid, with: .color(.primary.opacity(0.09)), style: StrokeStyle(
-                lineWidth: 0.7, dash: [2, 4]))
+            context.stroke(grid, with: .color(.primary.opacity(0.06)), lineWidth: T.stroke)
             for (values, color) in [(self.downValues, T.downloadColor), (self.upValues, T.uploadColor)] {
                 guard !values.isEmpty else { continue }
-                let start = size.width - inset - CGFloat(values.count - 1) * step
+                let start = endX - CGFloat(values.count - 1) * step
                 var line = Path()
                 for (index, value) in values.enumerated() {
                     let point = CGPoint(
@@ -46,10 +46,10 @@ struct TrafficSparklineView: View {
                 area.addLine(to: CGPoint(x: start, y: baseline))
                 area.closeSubpath()
                 context.fill(area, with: .linearGradient(
-                    Gradient(colors: [color.opacity(0.28), color.opacity(0.015)]),
+                    Gradient(colors: [color.opacity(0.20), color.opacity(0.01)]),
                     startPoint: .zero,
                     endPoint: CGPoint(x: 0, y: baseline)))
-                context.stroke(line, with: .color(color), lineWidth: 1.7)
+                context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 let dot = CGRect(x: last.x - 2.5, y: last.y - 2.5, width: 5, height: 5)
                 context.fill(
                     Path(ellipseIn: dot.insetBy(dx: -1, dy: -1)),
@@ -66,17 +66,17 @@ struct TrafficOverviewView: TranslatingView {
     @EnvironmentObject var connectionsStore: ConnectionsStore
 
     var body: some View {
-        VStack(spacing: T.space6) {
+        VStack(spacing: T.space4) {
             HStack(spacing: 2 * T.sectionSpacing) {
                 self.metric(
                     title: self.tr("ui.traffic.download"),
-                    symbol: "arrow.down.circle.fill",
+                    symbol: "arrow.down",
                     color: T.downloadColor,
                     rate: self.trafficStore.traffic.down,
                     total: self.trafficStore.displayDownTotal)
                 self.metric(
                     title: self.tr("ui.traffic.upload"),
-                    symbol: "arrow.up.circle.fill",
+                    symbol: "arrow.up",
                     color: T.uploadColor,
                     rate: self.trafficStore.traffic.up,
                     total: self.trafficStore.displayUpTotal)
@@ -85,7 +85,7 @@ struct TrafficOverviewView: TranslatingView {
                 upValues: self.trafficStore.trafficHistoryUp,
                 downValues: self.trafficStore.trafficHistoryDown,
                 capacity: self.appViewModel.historyMaxPoints)
-                .frame(height: 54)
+                .frame(height: 50)
                 .accessibilityHidden(true)
             HStack(spacing: 2 * T.sectionSpacing) {
                 self.stat(
@@ -98,7 +98,7 @@ struct TrafficOverviewView: TranslatingView {
                     value: ValueFormatter.bytesInteger(self.trafficStore.memory.inuse))
             }
         }
-        .menuRowPadding()
+        .menuRowPadding(vertical: T.space4)
     }
 
     private func stat(symbol: String, title: String, value: String) -> some View {
@@ -106,7 +106,7 @@ struct TrafficOverviewView: TranslatingView {
             Image(systemName: symbol).frame(width: T.rowIconWidth)
             Text(title)
             Spacer(minLength: 0)
-            Text(value).monospacedDigit().foregroundStyle(.primary)
+            Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(.primary)
         }
         .font(.app(size: T.FontSize.callout, weight: .medium))
         .foregroundStyle(.secondary)
@@ -121,8 +121,10 @@ struct TrafficOverviewView: TranslatingView {
         return VStack(alignment: .leading, spacing: T.space2) {
             HStack(spacing: T.space6) {
                 Image(systemName: symbol)
-                    .font(.system(size: T.FontSize.title3, weight: .medium))
+                    .font(.system(size: T.FontSize.caption, weight: .bold))
                     .foregroundStyle(color)
+                    .frame(width: 18, height: 18)
+                    .background(color.opacity(0.14), in: Circle())
                     .frame(width: T.rowIconWidth)
                     .accessibilityHidden(true)
                 Text(title).font(.app(size: T.FontSize.callout, weight: .semibold))
@@ -133,12 +135,11 @@ struct TrafficOverviewView: TranslatingView {
             }
             HStack(alignment: .firstTextBaseline, spacing: T.space4) {
                 Text(speed.value)
-                    .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
+                    .font(.system(size: 25, weight: .medium, design: .rounded).monospacedDigit())
                 Text(speed.unit)
                     .font(.app(size: T.FontSize.callout, weight: .medium))
                     .foregroundStyle(.secondary)
             }
-            .padding(.leading, T.space4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .lineLimit(1)

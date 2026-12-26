@@ -14,6 +14,7 @@
 "ui.log_source.mihomo" = "Mihomo";
 
 "ui.header.status.running" = "Running";
+"ui.header.status.degraded" = "Degraded";
 "ui.header.status.starting" = "Starting";
 "ui.header.status.failed" = "Failed";
 "ui.header.status.stopped" = "Stopped";
@@ -161,6 +162,7 @@
 "ui.action.open_web_ui" = "Open WebUI";
 "ui.action.open_project_homepage" = "Open Project Homepage";
 
+"ui.rules.remaining_traffic" = "Remaining traffic";
 "ui.rules.column.target_type" = "Target / Type";
 "ui.rules.column.policy" = "Policy";
 "ui.rules.column.stats" = "Stats";

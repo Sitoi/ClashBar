@@ -38,6 +38,8 @@ struct ProxyTabView: TranslatingView {
 
     @EnvironmentObject var appViewModel: AppViewModel
     @EnvironmentObject var proxyStore: ProxyStore
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     @AppStorage("clashbar.proxy.group.sort_nodes_by_latency") var sortGroupNodesByLatency: Bool = false
     @AppStorage("clashbar.proxy.group.show_latency_history") var showLatencyHistory: Bool = false
@@ -47,6 +49,7 @@ struct ProxyTabView: TranslatingView {
     @State var copiedProxyCommandTarget: ProxyCommandCopyTarget?
     @State var proxyCommandCopyResetTask: Task<Void, Never>?
     @State var hoveredProviderName: String?
+    @State private var hoveredTunStack: String?
 
     var body: some View {
         self.proxyTabBody
@@ -62,7 +65,7 @@ struct ProxyTabView: TranslatingView {
         self.proxyCommandCopyResetTask?.cancel()
         self.proxyCommandCopyResetTask = nil
 
-        withAnimation(.snappy(duration: 0.16)) {
+        withAnimation(self.reduceMotion ? nil : .snappy(duration: T.AnimationDuration.quick)) {
             self.copiedProxyCommandTarget = target
         }
 
@@ -74,15 +77,11 @@ struct ProxyTabView: TranslatingView {
             }
 
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.16)) {
+            withAnimation(self.reduceMotion ? nil : .easeOut(duration: T.AnimationDuration.quick)) {
                 self.copiedProxyCommandTarget = nil
             }
             self.proxyCommandCopyResetTask = nil
         }
-    }
-
-    var quickRowTrailingColumnWidth: CGFloat {
-        min(170, max(126, T.contentWidth * 0.44))
     }
 
     private func configMenuRemoteSubtitle(state: RemoteConfigMenuState) -> String? {
@@ -340,6 +339,7 @@ struct ProxyTabView: TranslatingView {
             }
             proxyGroupsSection
         }
+        .padding(.bottom, T.space4)
     }
 
     var proxyQuickRows: some View {
@@ -365,7 +365,7 @@ struct ProxyTabView: TranslatingView {
                                 .truncationMode(.middle)
                                 .foregroundStyle(nativeSecondaryLabel)
                             Image(systemName: "chevron.right")
-                                .frame(width: T.rowIconWidth)
+                                .frame(width: T.listActionSize)
                                 .font(.app(size: T.FontSize.caption, weight: .medium))
                                 .foregroundStyle(nativeTertiaryLabel)
                         }
@@ -383,8 +383,7 @@ struct ProxyTabView: TranslatingView {
             self.quickRowContent(
                 title: self.tr("ui.quick.copy_terminal"),
                 symbol: "terminal",
-                tint: .secondary,
-                trailingFitsContent: true)
+                tint: self.nativeSecondaryLabel)
             {
                 HStack(spacing: T.space2) {
                     self.proxyCommandActionButton(
@@ -442,7 +441,7 @@ struct ProxyTabView: TranslatingView {
                 Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")
                     .font(.app(size: T.FontSize.caption, weight: .semibold))
                     .foregroundStyle(iconForeground)
-                    .frame(width: T.rowIconWidth)
+                    .frame(width: T.listActionSize)
             }
             .padding(.vertical, T.space2)
             .contentShape(Rectangle())
@@ -451,33 +450,18 @@ struct ProxyTabView: TranslatingView {
         .help("\(helpTitle)\n\(helpDetail)")
     }
 
-    var systemProxyRowDetailText: String? {
-        if let failureHint = self.systemProxyInlineFailureText {
-            return failureHint
-        }
-
-        return nil
-    }
-
     func quickRowContent(
         title: String,
         symbol: String,
         tint: Color,
-        trailingWidth: CGFloat? = nil,
-        trailingFitsContent: Bool = false,
         @ViewBuilder trailing: () -> some View) -> some View
     {
         HStack(spacing: T.space6) {
             self.controlRowLabel(symbol: symbol, title: title, tint: tint)
                 .minimumScaleFactor(T.minimumScale)
+                .layoutPriority(1)
             Spacer(minLength: 0)
-            if trailingFitsContent {
-                trailing()
-                    .fixedSize(horizontal: true, vertical: false)
-            } else {
-                trailing()
-                    .frame(width: trailingWidth ?? self.quickRowTrailingColumnWidth, alignment: .trailing)
-            }
+            trailing()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, T.space4)
@@ -489,13 +473,6 @@ struct ProxyTabView: TranslatingView {
             return "\(self.tr("ui.quick.system_proxy")) (\(scopeLabel))"
         }
         return self.tr("ui.quick.system_proxy")
-    }
-
-    var systemProxyRowDetailColor: Color {
-        if self.systemProxyInlineFailureText != nil {
-            return nativeWarning.opacity(T.Opacity.solid)
-        }
-        return nativeSecondaryLabel
     }
 
     var systemProxyQuickToggleRow: some View {
@@ -516,17 +493,23 @@ struct ProxyTabView: TranslatingView {
                         .accessibilityLabel(self.tr("ui.system_proxy.remote_target_warning"))
                 }
             }
-
-            if let detailText = self.systemProxyRowDetailText {
-                Text(detailText)
-                    .font(.app(size: T.FontSize.caption, weight: .medium))
-                    .foregroundStyle(self.systemProxyRowDetailColor)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .minimumScaleFactor(T.minimumScale)
-            }
+            .layoutPriority(1)
 
             Spacer(minLength: 0)
+            if self.proxyStore.isProxySyncing {
+                ProgressView().controlSize(.mini)
+            } else if let detailText = self.systemProxyInlineFailureText {
+                HStack(spacing: T.space4) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(self.nativeWarning)
+                    Text(detailText)
+                        .foregroundStyle(self.nativeSecondaryLabel)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.app(size: T.FontSize.caption, weight: .medium))
+                .padding(.vertical, T.space4)
+            }
+
             Toggle(self.systemProxyRowTitle, isOn: Binding(
                 get: { self.appViewModel.isSystemProxyEnabled },
                 set: { value in
@@ -536,11 +519,11 @@ struct ProxyTabView: TranslatingView {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .disabled(self.proxyStore.isProxySyncing || self.appViewModel.isCoreActionProcessing)
-                .frame(width: 50, alignment: .trailing)
+                .fixedSize()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, T.space4)
-        .frame(height: T.controlRowHeight)
+        .frame(minHeight: T.controlRowHeight)
     }
 
     var systemProxyInlineFailureText: String? {
@@ -565,14 +548,18 @@ struct ProxyTabView: TranslatingView {
         self.quickRowContent(
             title: self.tr("ui.quick.tun_mode"),
             symbol: "shield.lefthalf.filled",
-            tint: self.nativeSecondaryLabel,
-            trailingFitsContent: true)
+            tint: self.nativeSecondaryLabel)
         {
-            HStack(spacing: T.space4) {
-                HStack(spacing: T.space4) {
+            HStack(spacing: T.space8) {
+                HStack(spacing: T.space1) {
                     ForEach(Self.tunStackOptions, id: \.self) { option in
                         self.tunStackChip(option)
                     }
+                }
+                .padding(T.space2)
+                .background(self.nativeBadgeFill, in: .rect(cornerRadius: T.cornerRadius + T.space2))
+                if self.appViewModel.isTunSyncing {
+                    ProgressView().controlSize(.mini)
                 }
                 Toggle(self.tr("ui.quick.tun_mode"), isOn: Binding(
                     get: { self.appViewModel.isTunEnabled },
@@ -583,6 +570,7 @@ struct ProxyTabView: TranslatingView {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .disabled(!self.appViewModel.isTunToggleEnabled)
+                    .fixedSize()
             }
         }
     }
@@ -596,8 +584,7 @@ struct ProxyTabView: TranslatingView {
         let hint = mipsUnsupported
             ? self.tr("app.tun.mips_requires_upgrade", AppViewModel.mipsStackMinimumCoreVersion)
             : self.tr("ui.quick.tun_stack_switch_hint")
-        let fill = active ? self.nativeAccent.opacity(0.13) : Color.clear
-        let foreground = active ? self.nativePrimaryLabel : self.nativeSecondaryLabel
+        let hovered = enabled && self.hoveredTunStack == option
 
         let activate = {
             guard enabled else { return }
@@ -606,15 +593,26 @@ struct ProxyTabView: TranslatingView {
 
         return Text(option)
             .font(.app(size: T.FontSize.caption, weight: active ? .semibold : .medium))
-            .foregroundStyle(foreground)
+            .foregroundStyle(active || hovered ? self.nativePrimaryLabel : self.nativeSecondaryLabel)
             .lineLimit(1)
-            .padding(.horizontal, T.space4)
-            .padding(.vertical, T.space2)
-            .background(fill, in: .rect(cornerRadius: T.cornerRadius))
+            .padding(.horizontal, T.space6)
+            .frame(height: 18)
+            .background {
+                if active {
+                    RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
+                        .fill(self.colorScheme == .dark ? Color.white.opacity(0.16) : Color.white)
+                        .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+                } else if hovered {
+                    RoundedRectangle(cornerRadius: T.cornerRadius).fill(self.nativeBadgeFill)
+                }
+            }
             .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
             .accessibilityAction { activate() }
-            .contentShape(Capsule(style: .continuous))
+            .contentShape(Rectangle())
             .opacity(enabled ? 1 : 0.5)
+            .onHover {
+                self.hoveredTunStack = self.nextHovered(current: self.hoveredTunStack, target: option, isHovering: $0)
+            }
             .onTapGesture(count: 2, perform: activate)
             .help(hint)
             .accessibilityLabel(option)

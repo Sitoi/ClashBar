@@ -14,6 +14,7 @@
 "ui.log_source.mihomo" = "Mihomo";
 
 "ui.header.status.running" = "运行中";
+"ui.header.status.degraded" = "连接不稳";
 "ui.header.status.starting" = "启动中";
 "ui.header.status.failed" = "异常";
 "ui.header.status.stopped" = "已停止";
@@ -163,6 +164,7 @@
 "ui.action.open_web_ui" = "打开 WebUI";
 "ui.action.open_project_homepage" = "访问项目主页";
 
+"ui.rules.remaining_traffic" = "其余流量";
 "ui.rules.column.target_type" = "目标 / 类型";
 "ui.rules.column.policy" = "策略";
 "ui.rules.column.stats" = "统计";

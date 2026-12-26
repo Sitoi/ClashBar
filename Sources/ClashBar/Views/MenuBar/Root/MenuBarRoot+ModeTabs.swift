@@ -16,7 +16,7 @@ extension MenuBarRootView {
                     .font(.app(size: T.FontSize.caption, weight: .medium))
                     .foregroundStyle(self.nativeWarning)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, T.space8)
+                    .menuRowPadding(vertical: T.space4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -88,11 +88,11 @@ extension MenuBarRootView {
                             .lineLimit(1)
                             .minimumScaleFactor(T.minimumScale)
                     }
-                    .font(.app(size: T.FontSize.callout, weight: .medium))
+                    .font(.app(size: T.FontSize.callout, weight: selected ? .semibold : .medium))
                     .foregroundStyle(selected ? self.nativeAccent : self.nativeSecondaryLabel)
                     .frame(minWidth: tab == .connections && self.language == .en ? 96 : nil, maxWidth: .infinity)
-                    .frame(height: 32)
-                    .background(self.nativeHoverRowBackground(self.hoveredTab == tab))
+                    .frame(height: 30)
+                    .background(self.nativeHoverRowBackground(!selected && self.hoveredTab == tab))
                     .overlay(alignment: .bottom) {
                         if selected {
                             Capsule()

@@ -32,11 +32,15 @@ enum MenuBarLayoutTokens {
 
     static let compactRowHeight: CGFloat = 20
     static let listActionSize: CGFloat = 22
-    static let listAccessoryWidth: CGFloat = 72
+    static let listAccessoryWidth: CGFloat = 78
+    static let listActionWidth = 2 * listActionSize + space4
+    static let listCountWidth: CGFloat = 60
+    static let listFilterWidth = (contentWidth - 4 * space4 - listAccessoryWidth - listCountWidth) / 2
     static let proxyGroupRowHeight: CGFloat = 23
     static let controlRowHeight: CGFloat = 26
     static let rowHeight: CGFloat = 34
     static let sectionHeaderHeight: CGFloat = 26
+    static let footerHeight: CGFloat = 30
 
     static let rowIconWidth: CGFloat = 20
     static let rowTextOffset = rowIconWidth + space6

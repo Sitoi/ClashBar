@@ -50,8 +50,8 @@ struct MenuBarHeaderView: TranslatingView {
                         Text("ClashBar")
                             .font(.app(size: T.FontSize.title2, weight: .semibold))
                             .foregroundStyle(nativePrimaryLabel)
-                        if self.appViewModel.modeSwitchInFlight {
-                            ProgressView().controlSize(.mini)
+                        if !self.appViewModel.needsRemoteMachine {
+                            self.runtimeStatus
                         }
                     }
 
@@ -67,7 +67,7 @@ struct MenuBarHeaderView: TranslatingView {
 
             Spacer(minLength: T.space6)
 
-            HStack(spacing: T.space8) {
+            HStack(spacing: T.space4) {
                 self.compactTopIcon(
                     self.appViewModel.isPinned ? "pin.fill" : "pin",
                     label: self.appViewModel.isPinned ? self.tr("ui.action.unpin") : self.tr("ui.action.pin"),
@@ -97,36 +97,41 @@ struct MenuBarHeaderView: TranslatingView {
                         }
                     }
                 } else {
-                    self.compactTopIcon(
-                        "arrow.clockwise",
-                        label: self.appViewModel.primaryCoreActionLabel,
-                        toneOverride: nativeInfo)
-                    {
-                        await self.appViewModel.performPrimaryCoreAction()
+                    if self.appViewModel.isRuntimeRunning || self.appViewModel.coreActionState == .restarting {
+                        self.compactTopIcon(
+                            "arrow.clockwise",
+                            label: self.tr("app.primary.restart"),
+                            toneOverride: self.nativeInfo,
+                            isLoading: self.appViewModel.coreActionState == .restarting)
+                        {
+                            await self.appViewModel.performPrimaryCoreAction()
+                        }
+                        .disabled(!self.appViewModel.isPrimaryCoreActionEnabled)
                     }
-                    .disabled(!self.appViewModel.isPrimaryCoreActionEnabled)
 
+                    let running = self.appViewModel.isRuntimeRunning
+                    let action = self.appViewModel.coreActionState
                     self.compactTopIcon(
-                        self.appViewModel.isRuntimeRunning ? "stop.circle" : "play.circle",
-                        label: self.appViewModel.isRuntimeRunning ? self.tr("ui.action.stop") : self
-                            .tr("app.primary.start"),
-                        toneOverride: self.appViewModel.isRuntimeRunning ? nativeWarning : nativePositive)
+                        running ? "stop.circle" : "play.circle",
+                        label: self.tr(running ? "ui.action.stop" : "app.primary.start"),
+                        toneOverride: running ? self.nativeWarning : self.nativePositive,
+                        isLoading: action == .starting || action == .stopping)
                     {
-                        if self.appViewModel.isRuntimeRunning {
+                        if running {
                             await self.appViewModel.stopCore()
                         } else {
                             await self.appViewModel.startCore(trigger: .manual)
                         }
                     }
                     .disabled(self.appViewModel.isCoreActionProcessing)
-                    .opacity(self.appViewModel.isCoreActionProcessing ? 0.6 : 1)
                 }
 
-                self.nativeSeparator.frame(width: T.stroke, height: 12)
+                self.nativeSeparator.frame(width: T.stroke, height: 12).padding(.horizontal, T.space2)
                 self.compactTopIcon("power", label: self.tr("ui.action.quit"), warning: true) {
                     await self.appViewModel.quitApp()
                 }
             }
+            .fixedSize()
         }
         .padding(.trailing, T.space4)
         .padding(.vertical, T.space8)
@@ -152,16 +157,6 @@ struct MenuBarHeaderView: TranslatingView {
             },
             label: { _ in
                 HStack(spacing: T.space6) {
-                    if self.isSwitchingMachine {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .frame(width: 10, height: 10)
-                    } else {
-                        Circle()
-                            .fill(self.headerConnectionStatusTint)
-                            .frame(width: 7, height: 7)
-                    }
-
                     Text(self.headerConnectionDisplayText)
                         .font(.app(size: T.FontSize.caption))
                         .foregroundStyle(nativeSecondaryLabel)
@@ -273,5 +268,27 @@ struct MenuBarHeaderView: TranslatingView {
             : self.appViewModel.externalControllerDisplay
     }
 
-    var headerConnectionStatusTint: Color { self.statusColor }
+    private var runtimeStatus: some View {
+        let status = self.appViewModel.runtimeVisualStatus
+        let key = switch status {
+        case .runningHealthy: "ui.header.status.running"
+        case .runningDegraded: self.appViewModel.apiStatus == .unknown
+            ? "ui.machine.status.checking" : "ui.header.status.degraded"
+        case .starting: "ui.header.status.starting"
+        case .failed: "ui.header.status.failed"
+        case .stopped: "ui.header.status.stopped"
+        }
+        return HStack(spacing: T.space4) {
+            if self.isSwitchingMachine || self.appViewModel.modeSwitchInFlight {
+                ProgressView().controlSize(.mini)
+            } else {
+                Circle().fill(self.statusColor).frame(width: T.space6, height: T.space6)
+            }
+            Text(self.tr(key))
+                .font(.app(size: T.FontSize.caption, weight: .medium))
+                .foregroundStyle(self.nativeSecondaryLabel)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
 }

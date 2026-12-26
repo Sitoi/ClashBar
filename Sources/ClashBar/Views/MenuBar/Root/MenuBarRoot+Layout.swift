@@ -32,7 +32,7 @@ extension MenuBarRootView {
         let contentHeight = self.appViewModel.activeMenuTab == .proxy
             ? self.proxyHeight
             : self.settingsLayout.contentHeight
-        guard self.headerHeight > 0, self.footerHeight > 0, contentHeight > 0 else { return nil }
-        return self.headerHeight + contentHeight + MenuBarLayoutTokens.space2 + self.footerHeight
+        guard self.headerHeight > 0, contentHeight > 0 else { return nil }
+        return self.headerHeight + contentHeight + MenuBarLayoutTokens.space2 + MenuBarLayoutTokens.footerHeight
     }
 }

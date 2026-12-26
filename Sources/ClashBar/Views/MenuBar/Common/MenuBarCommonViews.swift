@@ -34,22 +34,26 @@ extension MenuBarRootView {
         let mihomoRepositoryURL = URL(string: "https://github.com/MetaCubeX/mihomo")
         let mihomoSymbol = "cpu"
 
-        return HStack(spacing: T.space6) {
-            HStack(spacing: T.space6) {
-                self.footerInfo(
-                    tr("ui.footer.core_mihomo", self.footerMihomoVersionText),
-                    url: mihomoRepositoryURL,
-                    iconSystemName: mihomoSymbol)
+        return Group {
+            if self.appViewModel.activeMenuTab == .system,
+               let feedback = SystemTabViewModel.feedbackState(session: self.appViewModel)
+            {
+                self.settingsFeedback(feedback)
+            } else {
+                HStack(spacing: T.space6) {
+                    self.footerInfo(
+                        tr("ui.footer.core_mihomo", self.footerMihomoVersionText),
+                        url: mihomoRepositoryURL,
+                        iconSystemName: mihomoSymbol)
 
-                if !self.appViewModel.showsDashboard { self.footerCoreUpgradeControl }
+                    if !self.appViewModel.showsDashboard { self.footerCoreUpgradeControl }
+                    Spacer(minLength: 0)
+                    self.footerVersionInfo.fixedSize(horizontal: true, vertical: false)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .layoutPriority(1)
-
-            self.footerVersionInfo
-                .fixedSize(horizontal: true, vertical: false)
         }
-        .menuRowPadding(vertical: T.space6)
+        .padding(.horizontal, T.space4)
+        .frame(height: T.footerHeight)
         .overlay(alignment: .top) { self.hairline.padding(.horizontal, T.space4) }
     }
 
@@ -326,19 +330,19 @@ extension View {
     }
 
     var nativeInfo: Color {
-        Color(nsColor: .systemBlue)
+        T.downloadColor
     }
 
     var nativePositive: Color {
-        Color(nsColor: .systemGreen)
+        T.positiveColor
     }
 
     var nativeWarning: Color {
-        Color(nsColor: .systemOrange)
+        T.warningColor
     }
 
     var nativeCritical: Color {
-        Color(nsColor: .systemRed)
+        T.criticalColor
     }
 
     var nativeTeal: Color {
@@ -375,10 +379,6 @@ extension View {
 
     var nativeSeparator: Color {
         Color(nsColor: .separatorColor)
-    }
-
-    var nativeControlFill: Color {
-        Color(nsColor: .windowBackgroundColor)
     }
 
     var nativeControlBorder: Color {
@@ -469,6 +469,7 @@ extension View {
                 .font(.system(size: T.FontSize.body, weight: .semibold))
                 .foregroundStyle(self.nativePrimaryLabel)
                 .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
 
             if let count {
                 Text(count)
@@ -527,24 +528,18 @@ extension View {
         @ViewBuilder filters: () -> some View,
         @ViewBuilder actions: () -> some View) -> some View
     {
-        let trailingWidth: CGFloat = 60
-        return VStack(spacing: T.space4) {
+        VStack(spacing: T.space4) {
             HStack(spacing: T.space8) {
                 MenuSearchField(placeholder: placeholder, text: search)
                     .frame(height: T.controlRowHeight)
-                self.fractionSummaryBadge(current: counts.total, total: counts.total)
-                    .fixedSize()
-                    .hidden()
-                    .overlay(alignment: .trailing) {
-                        self.fractionSummaryBadge(current: counts.current, total: counts.total)
-                    }
-                    .frame(minWidth: trailingWidth, alignment: .trailing)
-            }
-            HStack(spacing: T.space8) {
-                HStack(spacing: T.space4) { filters() }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: T.space4) { actions() }
-                    .frame(width: trailingWidth, alignment: .trailing)
+                    .frame(width: T.listActionWidth, alignment: .trailing)
+            }
+            HStack(spacing: T.space4) {
+                filters()
+                Spacer(minLength: 0)
+                self.fractionSummaryBadge(current: counts.current, total: counts.total)
+                    .frame(width: T.listCountWidth, alignment: .trailing)
             }
             .frame(height: T.listActionSize)
         }
@@ -562,21 +557,19 @@ extension View {
         Menu {
             content()
         } label: {
-            Group {
-                if let symbol {
-                    Label(title, systemImage: symbol)
-                } else {
-                    Text(title)
-                }
+            if let symbol {
+                Label(title, systemImage: symbol)
+            } else {
+                Text(title)
             }
-            .font(.app(size: T.FontSize.caption, weight: .medium))
-            .lineLimit(1)
         }
-        .appBorderedButtonStyle()
+        .menuStyle(.borderlessButton)
         .controlSize(.small)
-        .fillControlWidth()
-        .frame(minWidth: 0, maxWidth: .infinity)
-        .background(isActive ? T.accent.opacity(T.Opacity.tint) : .clear, in: .rect(cornerRadius: T.cornerRadius))
+        .menuIndicator(.visible)
+        .frame(width: T.listFilterWidth, height: T.listActionSize, alignment: .leading)
+        .background(isActive ? T.accent.opacity(T.Opacity.selection) : .clear, in: .rect(cornerRadius: T.cornerRadius))
+        .accessibilityLabel(help)
+        .accessibilityValue(title)
         .help(title == help ? title : "\(help) · \(title)")
     }
 
@@ -600,13 +593,18 @@ extension View {
     }
 
     func fractionSummaryBadge(current: Int, total: Int) -> some View {
-        let value = Text(verbatim: String(current)).fontWeight(.semibold).foregroundColor(self.nativePrimaryLabel)
-        return Text("\(value) / \(String(total))")
-            .foregroundStyle(self.nativeSecondaryLabel)
-            .font(.app(size: T.FontSize.caption).monospacedDigit())
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .help("\(current) / \(total)")
+        let value = Text(verbatim: String(current)).fontWeight(.semibold)
+            .foregroundColor(current == total ? self.nativePrimaryLabel : T.accent)
+        return ViewThatFits(in: .horizontal) {
+            Text("\(value) / \(String(total))")
+            value
+        }
+        .foregroundStyle(self.nativeSecondaryLabel)
+        .font(.app(size: T.FontSize.caption).monospacedDigit())
+        .lineLimit(1)
+        .minimumScaleFactor(T.minimumScale)
+        .accessibilityLabel("\(current) / \(total)")
+        .help("\(current) / \(total)")
     }
 
     func compactAsyncIconButton(
@@ -640,7 +638,7 @@ extension View {
         label: String,
         role: ButtonRole? = nil,
         warning: Bool = false,
-        size: CGFloat = T.rowIconWidth,
+        size: CGFloat = T.listActionSize,
         toneOverride: Color? = nil,
         selected: Bool = false,
         isLoading: Bool = false,

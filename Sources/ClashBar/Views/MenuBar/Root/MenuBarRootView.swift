@@ -59,7 +59,6 @@ struct MenuBarRootView: TranslatingView {
     @State var hoveredTab: RootTab?
     @State var hoveredMode: CoreMode?
     @State var headerHeight: CGFloat = 0
-    @State var footerHeight: CGFloat = 0
     @State var proxyHeight: CGFloat = 0
 
     var body: some View {
@@ -80,8 +79,6 @@ struct MenuBarRootView: TranslatingView {
                 .disabled(self.appViewModel.isPerformingRemoteCoreAction)
 
             self.footerBar
-                .fixedSize(horizontal: false, vertical: true)
-                .reportHeight { self.footerHeight = $0 }
         }
         .padding(.horizontal, T.panelInset)
         .frame(width: T.panelWidth, height: self.popoverLayoutModel.resolvedPanelHeight, alignment: .top)

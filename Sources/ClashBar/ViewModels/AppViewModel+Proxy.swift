@@ -259,12 +259,8 @@ extension AppViewModel {
         self.proxyDelaySamples = samples
     }
 
-    func delayText(group: String, node: String, fallbackToGroupHistory: Bool = false) -> String {
-        guard let value = delayValue(
-            group: group,
-            node: node,
-            fallbackToGroupHistory: fallbackToGroupHistory)
-        else { return tr("ui.common.unknown") }
+    func delayText(_ value: Int?) -> String {
+        guard let value else { return tr("ui.common.unknown") }
         if value == 0 {
             return tr("ui.common.timeout")
         }

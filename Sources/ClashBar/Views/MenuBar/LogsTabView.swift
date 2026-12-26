@@ -7,6 +7,7 @@ struct LogsTabView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
     @EnvironmentObject var logsStore: LogsStore
     @StateObject private var viewModel = LogsViewModel()
+    @State private var hoveredLogID: UUID?
 
     var body: some View {
         let logs = self.viewModel.visibleLogs
@@ -22,7 +23,12 @@ struct LogsTabView: TranslatingView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     SeparatedForEach(data: logs) { log in
                         self.logEntryRow(log)
-                            .menuRowPadding(vertical: T.space6)
+                            .menuRowPadding(vertical: T.space4)
+                            .background(self.nativeHoverRowBackground(self.hoveredLogID == log.id))
+                            .onHover {
+                                self.hoveredLogID = self.nextHovered(
+                                    current: self.hoveredLogID, target: log.id, isHovering: $0)
+                            }
                     }
                 }
             }
@@ -65,7 +71,6 @@ struct LogsTabView: TranslatingView {
             self.compactTopIcon(
                 "doc.on.doc",
                 label: self.tr("ui.action.copy_all_logs"),
-                size: T.listActionSize,
                 toneOverride: T.accent)
             {
                 self.appViewModel.copyAllLogs()
@@ -77,8 +82,7 @@ struct LogsTabView: TranslatingView {
                 "trash",
                 label: self.tr("ui.action.clear_all_logs"),
                 role: .destructive,
-                warning: true,
-                size: T.listActionSize)
+                warning: true)
             {
                 self.appViewModel.clearAllLogs()
             }
@@ -164,6 +168,7 @@ struct LogsTabView: TranslatingView {
                         .font(.app(size: T.FontSize.caption, weight: .regular))
                         .foregroundStyle(nativeSecondaryLabel)
                         .lineLimit(2)
+                        .help(detailText)
                         .padding(.leading, T.space6)
                         .overlay(alignment: .leading) {
                             Rectangle()
@@ -174,6 +179,7 @@ struct LogsTabView: TranslatingView {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .contentShape(Rectangle())
         .contextMenu {
             Button {
                 self.appViewModel.copyLogMessage(log)

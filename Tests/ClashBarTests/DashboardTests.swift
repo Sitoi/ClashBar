@@ -1882,6 +1882,27 @@ struct DashboardTests {
         #expect(model.logsStreamLevelFilter() != "debug")
     }
 
+    @Test func `proxy group labels keep configured icons and split only leading emoji`() {
+        let cases: [(String, Character?, String)] = [
+            ("美国节点", nil, "美国节点"),
+            ("1 号备用", nil, "1 号备用"),
+            ("🇺🇸美国节点", "🇺🇸", "美国节点"),
+            ("🛡️  隐私保护", "🛡️", "隐私保护"),
+            ("🧑🏽‍💻", "🧑🏽‍💻", ""),
+        ]
+        for (name, emoji, title) in cases {
+            let label = ProxyTabView.groupLabelParts(ProxyGroup(name: name, all: []))
+            #expect(label.icon == nil)
+            #expect(label.emoji == emoji)
+            #expect(label.title == title)
+        }
+        let group = ProxyGroup(name: "🚀 手动切换", all: [], icon: "https://example.invalid/icon.png")
+        let label = ProxyTabView.groupLabelParts(group)
+        #expect(label.icon?.absoluteString == group.icon)
+        #expect(label.emoji == nil)
+        #expect(label.title == group.name)
+    }
+
     @Test func `attached menus fit the content within compact bounds`() {
         func measure(_ title: String, subtitle: String? = nil) -> CGSize {
             let menu = AttachedMenuSurface {
@@ -2033,9 +2054,23 @@ struct DashboardTests {
             return layout.resolvedPanelHeight
         }
 
+        func searchFrame(in container: NSView) -> CGRect? {
+            if let field = container as? NSSearchField { return view.convert(field.bounds, from: field) }
+            for child in container.subviews {
+                if let frame = searchFrame(in: child) { return frame }
+            }
+            return nil
+        }
+
         let first = await height(.rules)
+        let field = try #require(searchFrame(in: view))
+        #expect(field.width > MenuBarLayoutTokens.contentWidth / 2)
         let settings = await height(.system)
         #expect(first == settings)
+        app.settingsErrorMessage = String(repeating: "Long settings warning ", count: 10)
+        let withFeedback = await height(.system)
+        #expect(withFeedback == settings)
+        app.settingsErrorMessage = nil
         let empty = await height(.proxy)
         let rows = (0..<5).map { ProxyGroup(name: "Group \($0)", all: ["Tokyo"]) }
         app.proxyStore.proxyGroups = [rows[0]]
@@ -2049,9 +2084,18 @@ struct DashboardTests {
         let providers = await height(.proxy)
         #expect(providers > groups)
         #expect(providers != settings)
+        app.systemProxyOpenFailureHint = String(repeating: "Helper unavailable ", count: 5)
+        let withHint = await height(.proxy)
+        #expect(withHint > providers)
+        app.systemProxyOpenFailureHint = nil
+        let restored = await height(.proxy)
+        #expect(restored == providers)
+
+        app.proxyStore.rulesCount = 123_456
         for tab in [RootTab.logs, .connections, .rules] {
             let value = await height(tab)
             #expect(value == settings)
+            #expect(searchFrame(in: view) == field)
         }
     }
 }
