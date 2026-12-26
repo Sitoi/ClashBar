@@ -24,9 +24,9 @@ enum RootTab: String, CaseIterable, Hashable {
         switch self {
         case .proxy: "square.grid.2x2.fill"
         case .rules: "arrow.left.arrow.right"
-        case .connections: "point.3.connected.trianglepath.dotted"
+        case .connections: "link"
         case .logs: "text.alignleft"
-        case .system: "gearshape.fill"
+        case .system: "gearshape"
         }
     }
 }
@@ -49,6 +49,7 @@ struct MenuBarRootView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
     @EnvironmentObject var remoteMachineStore: RemoteMachineStore
     @EnvironmentObject var popoverLayoutModel: PopoverLayoutModel
+    @Environment(\.colorScheme) var colorScheme
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     @Namespace var segmentedSelectionNamespace

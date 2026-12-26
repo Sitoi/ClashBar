@@ -300,14 +300,24 @@ private struct RemoteMachineEditorView: TranslatingView {
         return value
     }
 
+    private var validationHint: String? {
+        if self.validPort == nil { return self.tr("ui.machine.field.port_hint") }
+        if self.externalUIName.trimmedNonEmpty != nil,
+           self.appViewModel.normalizedExternalUIName(self.externalUIName) == nil
+        {
+            return self.tr("ui.machine.field.web_ui_invalid")
+        }
+        return nil
+    }
+
     private var isFormValid: Bool {
-        self.name.trimmedNonEmpty != nil && self.host.trimmedNonEmpty != nil && self.validPort != nil
-            && (self.externalUIName.trimmedNonEmpty == nil
-                || self.appViewModel.normalizedExternalUIName(self.externalUIName) != nil)
+        self.name.trimmedNonEmpty != nil && self.host.trimmedNonEmpty != nil && self.validationHint == nil
     }
 
     var body: some View {
-        VStack(spacing: T.space8) {
+        let hint = self.validationHint
+        let preview = hint ?? self.connectionPreview
+        return VStack(spacing: T.space8) {
             self.field(self.tr("ui.machine.field.name"), symbol: "tag") {
                 TextField(self.tr("ui.machine.field.name_hint"), text: self.$name)
                     .focused(self.$isNameFocused)
@@ -335,17 +345,17 @@ private struct RemoteMachineEditorView: TranslatingView {
             .frame(height: T.controlRowHeight)
 
             HStack(spacing: T.space6) {
-                Image(systemName: self.validPort == nil ? "exclamationmark.triangle.fill" : "link")
+                Image(systemName: hint != nil ? "exclamationmark.triangle.fill" : "link")
                     .frame(width: T.rowIconWidth)
-                Text(self.validPort == nil ? self.tr("ui.machine.field.port_hint") : self.connectionPreview)
+                Text(preview)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             .font(.app(size: T.FontSize.callout))
-            .foregroundStyle(self.validPort == nil ? self.nativeWarning : self.nativeSecondaryLabel)
+            .foregroundStyle(hint != nil ? self.nativeWarning : self.nativeSecondaryLabel)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: T.controlRowHeight)
-            .help(self.validPort == nil ? self.tr("ui.machine.field.port_hint") : self.connectionPreview)
+            .help(preview)
 
             HStack(spacing: T.space8) {
                 Spacer()
@@ -377,7 +387,7 @@ private struct RemoteMachineEditorView: TranslatingView {
     private func field(_ title: String, symbol: String, @ViewBuilder content: () -> some View) -> some View {
         HStack(spacing: T.space8) {
             self.controlRowLabel(symbol: symbol, title: title)
-                .frame(width: 96, alignment: .leading)
+                .frame(width: 116, alignment: .leading)
             content()
                 .textFieldStyle(.roundedBorder)
                 .font(.app(size: T.FontSize.body))
@@ -386,11 +396,13 @@ private struct RemoteMachineEditorView: TranslatingView {
     }
 
     private var connectionPreview: String {
-        self.tr(
+        let address = self.tr(
             "ui.machine.preview",
             self.useHTTPS ? "https" : "http",
             self.host.trimmedNonEmpty ?? "controller.example.com",
             self.port.trimmedNonEmpty ?? "9090")
+        guard let name = self.appViewModel.normalizedExternalUIName(self.externalUIName) else { return address }
+        return "\(address)/ui/\(name)/"
     }
 
     private func save() {

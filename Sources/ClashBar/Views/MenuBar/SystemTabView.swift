@@ -17,6 +17,7 @@ struct SystemTabView: TranslatingView {
     @EnvironmentObject var remoteMachineStore: RemoteMachineStore
     @Binding var showRemoteMachineManager: Bool
     let layout: SettingsLayout
+    @FocusState private var focusedPort: ProxyPortKey?
     @State private var isExceptionsExpanded = false
 
     func settingsToggleRow(
@@ -93,13 +94,23 @@ struct SystemTabView: TranslatingView {
             Spacer(minLength: 0)
 
             TextField(self.tr("ui.placeholder.port"), text: text)
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.small)
+                .textFieldStyle(.plain)
+                .focused(self.$focusedPort, equals: key)
                 .accessibilityLabel(title)
-                .font(.app(size: T.FontSize.body, weight: .regular))
-                .foregroundStyle(nativePrimaryLabel)
+                .font(.app(size: T.FontSize.callout).monospacedDigit())
+                .foregroundStyle(text.wrappedValue == "0" && self.focusedPort != key
+                    ? self.nativeSecondaryLabel : self.nativePrimaryLabel)
                 .multilineTextAlignment(.trailing)
-                .frame(width: self.settingsPortFieldWidth, alignment: .trailing)
+                .padding(.horizontal, T.space8)
+                .frame(width: self.settingsPortFieldWidth, height: T.compactRowHeight)
+                .background(self.nativeBadgeFill, in: .rect(cornerRadius: T.cornerRadius))
+                .overlay {
+                    if self.focusedPort == key {
+                        RoundedRectangle(cornerRadius: T.cornerRadius)
+                            .strokeBorder(self.nativeAccent, lineWidth: 2)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .onSubmit {
                     Task {
                         guard target == self.remoteMachineStore.activeTarget else { return }

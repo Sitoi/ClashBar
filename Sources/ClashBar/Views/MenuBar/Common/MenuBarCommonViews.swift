@@ -310,10 +310,10 @@ extension View {
 
     var panelTint: some View {
         RadialGradient(
-            colors: [self.nativeInfo.opacity(0.12), .clear],
+            colors: [self.nativeAccent.opacity(0.075), .clear],
             center: .topLeading,
             startRadius: 0,
-            endRadius: T.panelWidth)
+            endRadius: T.panelWidth * 0.8)
             .allowsHitTesting(false)
     }
 
@@ -472,7 +472,8 @@ extension View {
 
             if let count {
                 Text(count)
-                    .font(.app(size: T.FontSize.caption, weight: .bold))
+                    .font(.app(size: T.FontSize.callout, weight: .medium))
+                    .monospacedDigit()
                     .foregroundStyle(self.nativeSecondaryLabel)
             }
 
@@ -530,8 +531,14 @@ extension View {
             HStack(spacing: T.space8) {
                 MenuSearchField(placeholder: placeholder, text: search)
                     .frame(height: T.controlRowHeight)
-                self.fractionSummaryBadge(current: counts.current, total: counts.total)
-                    .frame(width: 72, alignment: .trailing)
+                self.fractionSummaryBadge(current: counts.total, total: counts.total)
+                    .hidden()
+                    .overlay(alignment: .trailing) {
+                        self.fractionSummaryBadge(current: counts.current, total: counts.total)
+                    }
+                    .monospacedDigit()
+                    .frame(minWidth: 48, alignment: .trailing)
+                    .fixedSize()
             }
             HStack(spacing: T.space6) {
                 HStack(spacing: T.space6) { filters() }
@@ -583,7 +590,7 @@ extension View {
     }
 
     func fractionSummaryBadge(current: Int, total: Int) -> some View {
-        HStack(spacing: T.space1) {
+        HStack(spacing: T.space4) {
             Text("\(current)")
                 .font(.app(size: T.FontSize.caption, weight: .bold))
                 .foregroundStyle(self.nativePrimaryLabel)
@@ -631,6 +638,7 @@ extension View {
         role: ButtonRole? = nil,
         warning: Bool = false,
         toneOverride: Color? = nil,
+        selected: Bool = false,
         isLoading: Bool = false,
         action: @escaping () async -> Void) -> some View
     {
@@ -646,9 +654,11 @@ extension View {
             symbol: symbol,
             label: label,
             tint: tone.opacity(T.Opacity.solid),
+            baseTint: selected ? self.nativeAccent : nil,
             role: role,
             isLoading: isLoading,
             action: action)
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     func compactSelectionMenu(
@@ -784,7 +794,9 @@ struct CompactAsyncIconButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
-        .background(self.nativeHoverRowBackground(self.hovered && !self.isLoading))
+        .background(
+            self.hovered && !self.isLoading ? self.tint.opacity(T.Opacity.selection) : .clear,
+            in: .rect(cornerRadius: T.cornerRadius))
         .disabled(self.isLoading)
         .onHover { self.hovered = $0 }
     }

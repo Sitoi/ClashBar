@@ -11,7 +11,7 @@ struct MenuBarHeaderView: TranslatingView {
     @Environment(\.openURL) private var openURL
 
     var headerLogoSize: CGFloat {
-        44
+        42
     }
 
     var body: some View {
@@ -48,7 +48,7 @@ struct MenuBarHeaderView: TranslatingView {
                 VStack(alignment: .leading, spacing: T.space2) {
                     HStack(spacing: T.space6) {
                         Text("ClashBar")
-                            .font(.app(size: T.FontSize.title2, weight: .bold))
+                            .font(.app(size: T.FontSize.title2, weight: .semibold))
                             .foregroundStyle(nativePrimaryLabel)
                         if self.appViewModel.modeSwitchInFlight {
                             ProgressView().controlSize(.mini)
@@ -71,7 +71,8 @@ struct MenuBarHeaderView: TranslatingView {
                 self.compactTopIcon(
                     self.appViewModel.isPinned ? "pin.fill" : "pin",
                     label: self.appViewModel.isPinned ? self.tr("ui.action.unpin") : self.tr("ui.action.pin"),
-                    toneOverride: self.appViewModel.isPinned ? nativeInfo : nativeTertiaryLabel)
+                    toneOverride: self.nativeAccent,
+                    selected: self.appViewModel.isPinned)
                 {
                     self.appViewModel.togglePinned()
                 }
@@ -121,7 +122,7 @@ struct MenuBarHeaderView: TranslatingView {
                     .opacity(self.appViewModel.isCoreActionProcessing ? 0.6 : 1)
                 }
 
-                Divider().frame(height: 14)
+                self.nativeSeparator.frame(width: T.stroke, height: 12)
                 self.compactTopIcon("power", label: self.tr("ui.action.quit"), warning: true) {
                     await self.appViewModel.quitApp()
                 }
@@ -158,14 +159,14 @@ struct MenuBarHeaderView: TranslatingView {
                     } else {
                         Circle()
                             .fill(self.headerConnectionStatusTint)
-                            .frame(width: 8, height: 8)
+                            .frame(width: 7, height: 7)
                     }
 
                     Text(self.headerConnectionDisplayText)
                         .font(.app(size: T.FontSize.caption))
                         .foregroundStyle(nativeSecondaryLabel)
                         .lineLimit(1)
-                        .truncationMode(.tail)
+                        .truncationMode(.middle)
 
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 8, weight: .semibold))
@@ -191,12 +192,14 @@ struct MenuBarHeaderView: TranslatingView {
             self.appViewModel.openControllerWebUI()
         } label: {
             Image(systemName: "safari")
-                .font(.app(size: T.FontSize.caption, weight: .semibold))
+                .font(.app(size: T.FontSize.callout, weight: .medium))
                 .foregroundStyle(self.nativeSecondaryLabel)
+                .frame(width: T.rowIconWidth, height: 16)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Open WebUI")
-        .accessibilityLabel("Open WebUI")
+        .help(self.tr("ui.action.open_web_ui"))
+        .accessibilityLabel(self.tr("ui.action.open_web_ui"))
         .disabled(self.isSwitchingMachine)
         .opacity(self.isSwitchingMachine ? 0.6 : 1)
     }

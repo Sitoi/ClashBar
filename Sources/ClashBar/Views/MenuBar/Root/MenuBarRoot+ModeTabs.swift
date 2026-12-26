@@ -29,7 +29,7 @@ extension MenuBarRootView {
             self.modeButton(.direct, title: self.tr("ui.mode.direct"), symbol: "arrow.up.right")
         }
         .padding(T.space2)
-        .background(self.nativeBadgeFill, in: Capsule())
+        .background(self.nativeBadgeFill, in: .rect(cornerRadius: 10))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(self.tr("ui.banner.mode.title"))
         .disabled(!self.appViewModel.isModeSwitchEnabled || self.appViewModel.modeSwitchInFlight)
@@ -46,22 +46,24 @@ extension MenuBarRootView {
         } label: {
             HStack(spacing: T.space6) {
                 Image(systemName: symbol)
+                    .foregroundStyle(selected ? self.nativeAccent : self.nativeSecondaryLabel)
                 Text(title)
             }
             .font(.app(size: T.FontSize.callout, weight: selected ? .semibold : .medium))
-            .foregroundStyle(selected ? self.nativeSelectedMenuText : self.nativeSecondaryLabel)
+            .foregroundStyle(selected ? self.nativePrimaryLabel : self.nativeSecondaryLabel)
             .frame(maxWidth: .infinity)
             .frame(height: T.controlRowHeight)
             .background {
                 if selected {
-                    Capsule()
-                        .fill(self.nativeAccent.gradient)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(self.colorScheme == .dark ? Color.white.opacity(0.16) : Color.white)
+                        .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
                         .matchedGeometryEffect(id: "mode", in: self.segmentedSelectionNamespace)
                 } else if self.hoveredMode == mode {
-                    Capsule().fill(self.nativeBadgeFill)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(self.nativeBadgeFill)
                 }
             }
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover {
@@ -73,31 +75,30 @@ extension MenuBarRootView {
 
     private var topTabs: some View {
         HStack(spacing: T.space2) {
-            ForEach(RootTab.allCases, id: \.self) { tab in
+            ForEach(self.appViewModel.availableTabs, id: \.self) { tab in
                 let selected = self.appViewModel.activeMenuTab == tab
                 Button {
                     guard !selected else { return }
                     self.appViewModel.setActiveMenuTab(tab)
                 } label: {
-                    VStack(spacing: T.space4) {
+                    HStack(spacing: T.space4) {
                         Image(systemName: tab.symbolName)
-                            .font(.system(size: T.FontSize.title3, weight: .medium))
-                            .foregroundStyle(selected ? self.nativeAccent : self.nativeSecondaryLabel)
-                            .frame(height: 17)
+                            .accessibilityHidden(true)
                         Text(self.tr(tab.titleKey))
-                            .font(.system(size: T.FontSize.caption, weight: selected ? .semibold : .medium))
                             .lineLimit(1)
                             .minimumScaleFactor(T.minimumScale)
                     }
-                    .frame(minWidth: tab == .connections && self.language == .en ? 84 : nil, maxWidth: .infinity)
-                    .frame(height: 46)
-                    .foregroundStyle(selected ? self.nativePrimaryLabel : self.nativeSecondaryLabel)
+                    .font(.app(size: T.FontSize.callout, weight: .medium))
+                    .foregroundStyle(selected ? self.nativeAccent : self.nativeSecondaryLabel)
+                    .frame(minWidth: tab == .connections && self.language == .en ? 96 : nil, maxWidth: .infinity)
+                    .frame(height: 32)
                     .background(self.nativeHoverRowBackground(self.hoveredTab == tab))
                     .overlay(alignment: .bottom) {
                         if selected {
                             Capsule()
                                 .fill(self.nativeAccent)
-                                .frame(width: 22, height: 2)
+                                .frame(height: 2)
+                                .padding(.horizontal, T.space8)
                                 .matchedGeometryEffect(id: "tab", in: self.segmentedSelectionNamespace)
                         }
                     }
@@ -105,13 +106,13 @@ extension MenuBarRootView {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .disabled(!self.appViewModel.availableTabs.contains(tab))
                 .onHover {
                     self.hoveredTab = self.nextHovered(current: self.hoveredTab, target: tab, isHovering: $0)
                 }
             }
         }
-        .padding(.bottom, T.space6)
+        .padding(.horizontal, T.space4)
+        .padding(.bottom, T.space4)
         .animation(
             self.reduceMotion ? nil : .easeOut(duration: T.AnimationDuration.quick),
             value: self.appViewModel.activeMenuTab)

@@ -100,6 +100,7 @@
 "ui.machine.field.host" = "Host";
 "ui.machine.field.port" = "Port";
 "ui.machine.field.web_ui" = "WebUI folder";
+"ui.machine.field.web_ui_invalid" = "Enter a folder like xd or leave blank to auto-detect.";
 "ui.machine.field.web_ui_hint" = "Auto-detect, e.g. xd";
 "ui.machine.field.secret" = "Secret";
 "ui.machine.preview" = "Preview: %@://%@:%@";
@@ -157,6 +158,7 @@
 "ui.section.system_proxy_exceptions" = "Proxy Bypass";
 "ui.section.maintenance" = "Maintenance";
 "ui.action.update_geo_database" = "Update Geo Database";
+"ui.action.open_web_ui" = "Open WebUI";
 "ui.action.open_project_homepage" = "Open Project Homepage";
 
 "ui.rules.column.target_type" = "Target / Type";

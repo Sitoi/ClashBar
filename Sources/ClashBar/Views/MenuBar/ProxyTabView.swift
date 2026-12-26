@@ -352,7 +352,7 @@ struct ProxyTabView: TranslatingView {
                 onWillPresent: {
                     self.appViewModel.refreshRemoteConfigMenuStates()
                 },
-                label: { _ in
+                label: { hovered in
                     self.quickRowContent(
                         title: self.tr("ui.quick.switch_config"),
                         symbol: "doc.text",
@@ -360,7 +360,7 @@ struct ProxyTabView: TranslatingView {
                     {
                         HStack(spacing: T.space2) {
                             Text(self.appViewModel.selectedConfigName)
-                                .font(.app(size: T.FontSize.caption, weight: .regular))
+                                .font(.app(size: T.FontSize.callout))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                                 .foregroundStyle(nativeSecondaryLabel)
@@ -370,6 +370,8 @@ struct ProxyTabView: TranslatingView {
                                 .foregroundStyle(nativeTertiaryLabel)
                         }
                     }
+                    .background(self.nativeHoverRowBackground(hovered))
+                    .help(self.appViewModel.selectedConfigName)
                 },
                 content: { dismiss in
                     self.configMenuContent(dismiss: dismiss)
@@ -594,8 +596,8 @@ struct ProxyTabView: TranslatingView {
         let hint = mipsUnsupported
             ? self.tr("app.tun.mips_requires_upgrade", AppViewModel.mipsStackMinimumCoreVersion)
             : self.tr("ui.quick.tun_stack_switch_hint")
-        let fill = active ? self.nativeAccent : Color.clear
-        let foreground = active ? self.nativeSelectedMenuText : self.nativeSecondaryLabel
+        let fill = active ? self.nativeAccent.opacity(0.13) : Color.clear
+        let foreground = active ? self.nativePrimaryLabel : self.nativeSecondaryLabel
 
         let activate = {
             guard enabled else { return }
@@ -608,7 +610,7 @@ struct ProxyTabView: TranslatingView {
             .lineLimit(1)
             .padding(.horizontal, T.space4)
             .padding(.vertical, T.space2)
-            .background(fill, in: Capsule())
+            .background(fill, in: .rect(cornerRadius: T.cornerRadius))
             .accessibilityAddTraits(active ? [.isSelected, .isButton] : .isButton)
             .accessibilityAction { activate() }
             .contentShape(Capsule(style: .continuous))

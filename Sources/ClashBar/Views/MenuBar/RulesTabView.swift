@@ -12,6 +12,9 @@ struct RulesTabView: TranslatingView {
     @State private var hoveredGroupPolicy: String?
     @State private var expandedPolicies: Set<String> = []
 
+    private let targetWidth: CGFloat = 158
+    private let policyWidth: CGFloat = 94
+
     var body: some View {
         let output = self.viewModel.output
         let visibleRules = output.rules
@@ -26,12 +29,12 @@ struct RulesTabView: TranslatingView {
                     Text(self.tr("ui.rules.column.target_type"))
                         .font(.app(size: T.FontSize.caption, weight: .medium))
                         .foregroundStyle(nativeSecondaryLabel)
-                        .frame(width: 120, alignment: .leading)
+                        .frame(width: self.targetWidth, alignment: .leading)
                         .padding(.trailing, T.space6)
                     Text(self.tr("ui.rules.column.policy"))
                         .font(.app(size: T.FontSize.caption, weight: .medium))
                         .foregroundStyle(nativeSecondaryLabel)
-                        .frame(width: 90, alignment: .leading)
+                        .frame(width: self.policyWidth, alignment: .leading)
                     Text(self.tr("ui.rules.column.stats"))
                         .font(.app(size: T.FontSize.caption, weight: .medium))
                         .foregroundStyle(nativeSecondaryLabel)
@@ -116,7 +119,8 @@ struct RulesTabView: TranslatingView {
         return self.compactTopIcon(
             grouped ? "rectangle.3.group.fill" : "list.bullet",
             label: self.tr("ui.rules.group.toggle"),
-            toneOverride: grouped ? nativeInfo : nil)
+            toneOverride: nativeInfo,
+            selected: grouped)
         {
             self.viewModel.groupByPolicy.toggle()
             self.storedGroupByPolicy = self.viewModel.groupByPolicy
@@ -204,7 +208,7 @@ struct RulesTabView: TranslatingView {
                 .font(.app(size: T.FontSize.caption, weight: .semibold))
                 .foregroundStyle(nativeSecondaryLabel)
             Text(value)
-                .font(.app(size: T.FontSize.body, weight: .bold))
+                .font(.app(size: T.FontSize.callout, weight: .semibold).monospacedDigit())
                 .foregroundStyle(nativePrimaryLabel)
         }
         .padding(.vertical, T.space2)
@@ -249,13 +253,14 @@ struct RulesTabView: TranslatingView {
                     .font(.app(size: T.FontSize.body, weight: .medium))
                     .foregroundStyle(nativePrimaryLabel)
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                    .truncationMode(.middle)
+                    .help(targetText)
                 Text(typeText)
                     .font(.app(size: T.FontSize.caption, weight: .regular))
                     .foregroundStyle(nativeSecondaryLabel)
                     .lineLimit(1)
             }
-            .frame(width: showsPolicy ? 120 : 120 + 90 + T.space6, alignment: .leading)
+            .frame(width: self.targetWidth + (showsPolicy ? 0 : self.policyWidth + T.space6), alignment: .leading)
             .padding(.trailing, T.space6)
 
             if showsPolicy {
@@ -266,12 +271,13 @@ struct RulesTabView: TranslatingView {
                             .foregroundStyle(badge.color)
                     }
                     Text(policyText)
-                        .font(.app(size: T.FontSize.caption, weight: .medium))
+                        .help(policyText)
+                        .font(.app(size: T.FontSize.callout, weight: .medium))
                         .foregroundStyle(badge.color)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
-                .frame(width: 90, alignment: .leading)
+                .frame(width: self.policyWidth, alignment: .leading)
             }
 
             VStack(alignment: .trailing, spacing: T.space1) {

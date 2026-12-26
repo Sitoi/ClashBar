@@ -100,7 +100,7 @@ struct ConnectionsTabView: TranslatingView {
             self.connectionsSortMenu
         } actions: {
             self.compactTopIcon(
-                "xmark",
+                "xmark.circle",
                 label: self.tr("ui.action.close_all"),
                 warning: true)
             {
@@ -184,8 +184,9 @@ struct ConnectionsTabView: TranslatingView {
                 .font(.app(size: T.FontSize.body, weight: .semibold))
                 .foregroundStyle(nativePrimaryLabel)
                 .lineLimit(1)
-                .truncationMode(.tail)
+                .truncationMode(.middle)
                 .frame(width: layout.hostWidth, alignment: .leading)
+                .help(host)
 
             HStack(spacing: ConnectionsLayout.topMetaSpacing) {
                 self.connectionsTopBadge(text: ruleType)
@@ -289,7 +290,7 @@ struct ConnectionsTabView: TranslatingView {
                 .foregroundStyle(symbolColor)
                 .frame(width: 10, alignment: .leading)
             Text(renderedText)
-                .font(.app(size: T.FontSize.caption, weight: .regular))
+                .font(.app(size: T.FontSize.caption).monospacedDigit())
                 .foregroundStyle(self.nativeSecondaryLabel)
                 .lineLimit(1)
                 .truncationMode(truncation)
@@ -330,6 +331,7 @@ struct ConnectionsTabView: TranslatingView {
                 .frame(width: 10, alignment: .leading)
 
             Text(displayText)
+                .help(displayText)
                 .font(.app(size: T.FontSize.caption, weight: .regular))
                 .foregroundStyle(nativeSecondaryLabel)
                 .lineLimit(1)

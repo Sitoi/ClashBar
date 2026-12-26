@@ -120,18 +120,21 @@ struct LogsTabView: TranslatingView {
         let parsed = self.parseLogMessage(log.message)
         let tone = levelInfo.color
         let symbol = levelInfo.symbol
+        let timestamp = ValueFormatter.dateTime(log.timestamp)
+        let today = Calendar.current.isDateInToday(log.timestamp)
 
         return HStack(alignment: .top, spacing: T.space6) {
             Image(systemName: symbol)
                 .font(.app(size: T.FontSize.caption, weight: .semibold))
                 .foregroundStyle(tone)
+                .accessibilityLabel(levelInfo.label)
                 .frame(width: T.rowIconWidth, height: 14)
 
             VStack(alignment: .leading, spacing: T.space2) {
-                HStack(spacing: T.space2) {
+                HStack(spacing: T.space4) {
                     Text(sourceInfo.label)
                         .font(.app(size: T.FontSize.caption, weight: .semibold))
-                        .foregroundStyle(sourceInfo.color)
+                        .foregroundStyle(levelInfo.filter == .info ? sourceInfo.color : self.nativePrimaryLabel)
 
                     if let protocolTag = parsed.protocolTag {
                         self.logMetadataSeparator
@@ -141,8 +144,10 @@ struct LogsTabView: TranslatingView {
                     }
 
                     Spacer(minLength: T.space4)
-                    Text(ValueFormatter.dateTime(log.timestamp))
-                        .font(.app(size: T.FontSize.caption, weight: .regular))
+                    Text(today ? String(timestamp.suffix(8)) : timestamp)
+                        .font(.app(size: T.FontSize.caption).monospacedDigit())
+                        .help(timestamp)
+                        .accessibilityLabel(timestamp)
                         .foregroundStyle(nativeSecondaryLabel)
                         .lineLimit(1)
                 }

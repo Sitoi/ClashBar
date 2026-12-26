@@ -102,6 +102,7 @@
 "ui.machine.field.host" = "主机地址";
 "ui.machine.field.port" = "端口";
 "ui.machine.field.web_ui" = "WebUI 目录";
+"ui.machine.field.web_ui_invalid" = "请填写相对目录名（如 xd），留空可自动识别。";
 "ui.machine.field.web_ui_hint" = "自动识别，可填 xd";
 "ui.machine.field.secret" = "密钥";
 "ui.machine.preview" = "预览：%@://%@:%@";
@@ -159,6 +160,7 @@
 "ui.section.system_proxy_exceptions" = "代理绕过";
 "ui.section.maintenance" = "系统维护";
 "ui.action.update_geo_database" = "更新 Geo 数据库";
+"ui.action.open_web_ui" = "打开 WebUI";
 "ui.action.open_project_homepage" = "访问项目主页";
 
 "ui.rules.column.target_type" = "目标 / 类型";
