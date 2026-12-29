@@ -8,19 +8,18 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         rawValue
     }
 
-    var localeIdentifier: String {
+    private static let chinese = Locale(identifier: "zh_Hans_CN")
+    private static let english = Locale(identifier: "en_US_POSIX")
+
+    var locale: Locale {
         switch self {
-        case .zhHans:
-            "zh_Hans_CN"
-        case .en:
-            "en_US_POSIX"
+        case .zhHans: Self.chinese
+        case .en: Self.english
         }
     }
 }
 
 enum L10n {
-    private static let localeCacheKeyPrefix = "clashbar.localization.locale."
-
     static func t(_ key: String, language: AppLanguage, _ args: CVarArg...) -> String {
         self.t(key, language: language, args: args)
     }
@@ -28,15 +27,15 @@ enum L10n {
     static func t(_ key: String, language: AppLanguage, args: [CVarArg]) -> String {
         let format = self.localizedString(for: key, language: language)
         guard !args.isEmpty else { return format }
-        return String(format: format, locale: self.locale(for: language), arguments: args)
+        return String(format: format, locale: language.locale, arguments: args)
     }
 
-    private static let localizedBundles = Dictionary(uniqueKeysWithValues: AppLanguage.allCases.map { language in
-        let bundles = AppResourceBundleLocator.candidateBundles().compactMap {
-            localizationBundle(in: $0, language: language)
-        }
-        return (language, bundles)
-    })
+    private static let localizedBundles: [AppLanguage: [Bundle]] = {
+        let candidates = AppResourceBundleLocator.candidateBundles()
+        return Dictionary(uniqueKeysWithValues: AppLanguage.allCases.map { language in
+            (language, candidates.compactMap { localizationBundle(in: $0, language: language) })
+        })
+    }()
 
     private static func localizedString(for key: String, language: AppLanguage) -> String {
         for bundle in self.localizedBundles[language] ?? [] {
@@ -87,16 +86,5 @@ enum L10n {
         name
             .replacingOccurrences(of: "_", with: "-")
             .lowercased()
-    }
-
-    private static func locale(for language: AppLanguage) -> Locale {
-        let key = self.localeCacheKeyPrefix + language.rawValue
-        let threadStorage = Thread.current.threadDictionary
-        if let cached = threadStorage[key] as? Locale {
-            return cached
-        }
-        let locale = Locale(identifier: language.localeIdentifier)
-        threadStorage[key] = locale
-        return locale
     }
 }

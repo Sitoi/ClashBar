@@ -31,25 +31,10 @@ enum RootTab: String, CaseIterable, Hashable {
     }
 }
 
-enum LogLevelFilter: Hashable, CaseIterable {
-    case info
-    case warning
-    case error
-
-    var titleKey: String {
-        switch self {
-        case .info: "ui.log_filter.info"
-        case .warning: "ui.log_filter.warning"
-        case .error: "ui.log_filter.error"
-        }
-    }
-}
-
 struct MenuBarRootView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
     @EnvironmentObject var remoteMachineStore: RemoteMachineStore
     @EnvironmentObject var popoverLayoutModel: PopoverLayoutModel
-    @Environment(\.colorScheme) var colorScheme
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     @Namespace var segmentedSelectionNamespace
@@ -131,15 +116,13 @@ struct MenuBarRootView: TranslatingView {
             cornerRadius: T.panelCornerRadius,
             fallbackStyle: .material(.regularMaterial),
             stroke: nativeSeparator)
-            .overlay(alignment: .topLeading) {
-                self.panelTint
-            }
             .shadow(
                 color: self.nativeShadow.opacity(
                     T.Shadow.standard.opacity),
                 radius: T.Shadow.standard.radius,
                 x: T.Shadow.standard.x,
                 y: T.Shadow.standard.y)
+            .overlay(self.panelTint)
     }
 
     private var dashboardSetup: some View {

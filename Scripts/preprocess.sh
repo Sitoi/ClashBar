@@ -26,13 +26,6 @@ trap cleanup EXIT
 
 mkdir -p "$PREPROCESS_DIR"
 
-is_mach_o_binary() {
-  local path="$1"
-  local file_desc
-  file_desc="$(file "$path" 2>/dev/null || true)"
-  [[ "$file_desc" == *"Mach-O"* ]]
-}
-
 resolve_target_arch() {
   local requested="$TARGET_ARCH"
   if [ -z "$requested" ]; then
@@ -118,12 +111,17 @@ download_mihomo_binary() {
 }
 
 prepare_mihomo() {
-  mkdir -p "$(dirname "$MIHOMO_RESOURCE_PATH")"
+  local arch
+  arch="$(resolve_target_arch)"
 
-  if [ "$REUSE_LOCAL_MIHOMO" = "1" ] && [ -f "$MIHOMO_RESOURCE_PATH" ] && is_mach_o_binary "$MIHOMO_RESOURCE_PATH"; then
+  if [ "$REUSE_LOCAL_MIHOMO" = "1" ] && [ -f "$MIHOMO_RESOURCE_PATH" ] &&
+    lipo -verify_arch "$arch" "$MIHOMO_RESOURCE_PATH" 2>/dev/null; then
     install -m 755 "$MIHOMO_RESOURCE_PATH" "$PREPROCESSED_MIHOMO_PATH"
     echo "Prepared mihomo from local resource: $MIHOMO_RESOURCE_PATH"
     echo "Prepared mihomo path: $PREPROCESSED_MIHOMO_PATH"
+  elif [ "$REUSE_LOCAL_MIHOMO" = "1" ] && [ -z "$MIHOMO_VERSION" ] &&
+    [ -f "$PREPROCESSED_MIHOMO_PATH" ] && lipo -verify_arch "$arch" "$PREPROCESSED_MIHOMO_PATH" 2>/dev/null; then
+    echo "Reusing prepared mihomo for $arch"
   else
     if [ "$DOWNLOAD_MIHOMO" != "1" ]; then
       echo "Local mihomo binary is missing or invalid, and DOWNLOAD_MIHOMO=$DOWNLOAD_MIHOMO." >&2
@@ -132,16 +130,13 @@ prepare_mihomo() {
     fi
 
     resolve_mihomo_version
-    download_mihomo_binary "$(resolve_target_arch)"
+    download_mihomo_binary "$arch"
   fi
 
-  if ! is_mach_o_binary "$PREPROCESSED_MIHOMO_PATH"; then
-    echo "Prepared mihomo is not a valid Mach-O binary: $PREPROCESSED_MIHOMO_PATH" >&2
+  if ! lipo -verify_arch "$arch" "$PREPROCESSED_MIHOMO_PATH"; then
+    echo "Prepared mihomo does not support $arch: $PREPROCESSED_MIHOMO_PATH" >&2
     exit 1
   fi
-
-  install -m 755 "$PREPROCESSED_MIHOMO_PATH" "$MIHOMO_RESOURCE_PATH"
-  echo "Updated source mihomo resource: $MIHOMO_RESOURCE_PATH"
 }
 
 prepare_icon() {

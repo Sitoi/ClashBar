@@ -84,6 +84,9 @@
 "ui.dashboard.invalid_response" = "返回内容异常，请检查 Mihomo API 地址，以及请求是否被重定向到登录页。";
 "ui.dashboard.unavailable" = "无法连接远程 API，请检查地址和网络。正在自动重试。";
 "ui.machine.local" = "本地";
+"ui.machine.manage_short" = "管理";
+"ui.machine.actions" = "管理%@";
+"ui.machine.endpoint" = "地址和端口";
 "ui.machine.manage" = "管理远程机器";
 "ui.machine.add" = "添加机器";
 "ui.machine.edit" = "编辑机器";
@@ -114,7 +117,13 @@
 "ui.section.core_settings" = "内核设置";
 "ui.section.core_settings_remote" = "内核设置 (远程)";
 
+"ui.nodes.protocol" = "协议";
+"ui.nodes.latency" = "延迟";
+"ui.nodes.latency_ms" = "延迟 ms";
 "ui.quick.switch_config" = "切换配置";
+"ui.quick.import_file" = "导入文件";
+"ui.quick.import_url" = "添加订阅";
+"ui.quick.ssid.auto_switch" = "Wi-Fi 自动切换";
 "ui.quick.system_proxy" = "系统代理";
 "ui.quick.tun_mode" = "TUN 模式";
 "ui.quick.tun_stack_switch_hint" = "双击切换 TUN 协议栈";

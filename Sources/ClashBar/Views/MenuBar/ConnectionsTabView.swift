@@ -122,7 +122,6 @@ struct ConnectionsTabView: TranslatingView {
     }
 
     func connectionRow(_ conn: ConnectionSummary) -> some View {
-        let visual = self.connectionVisual(for: conn)
         let hovered = self.viewModel.hoveredConnectionID == conn.id
         let hostText = conn.metadata?.host.trimmedNonEmpty
             ?? conn.metadata?.destinationIP.trimmedNonEmpty
@@ -135,9 +134,9 @@ struct ConnectionsTabView: TranslatingView {
         let rulePayload = conn.rulePayload.trimmedNonEmpty ?? parsedRule?.payload.trimmedNonEmpty
 
         return HStack(alignment: .top, spacing: T.space6) {
-            Image(systemName: visual.symbol)
+            Image(systemName: self.connectionSymbol(for: conn))
                 .font(.app(size: T.FontSize.body, weight: .semibold))
-                .foregroundStyle(visual.color)
+                .foregroundStyle(T.categoryColor)
                 .frame(
                     width: T.rowIconWidth,
                     height: ConnectionsLayout.rowLineHeight,
@@ -262,7 +261,7 @@ struct ConnectionsTabView: TranslatingView {
     func connectionsMetricColumn(
         symbol: String,
         text: String,
-        symbolColor: Color = .secondary,
+        symbolColor: Color = T.secondaryLabel,
         fallback: String? = nil,
         truncation: Text.TruncationMode = .middle,
         alignment: Alignment = .leading,
@@ -298,7 +297,7 @@ struct ConnectionsTabView: TranslatingView {
             Text(displayText)
                 .help(displayText)
                 .font(.app(size: T.FontSize.caption, weight: .regular))
-                .foregroundStyle(nativeSecondaryLabel)
+                .foregroundStyle(T.detailLabel)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -341,32 +340,32 @@ struct ConnectionsTabView: TranslatingView {
         return full.split(separator: " ").last.map(String.init) ?? full
     }
 
-    func connectionVisual(for conn: ConnectionSummary) -> (symbol: String, color: Color) {
+    private func connectionSymbol(for conn: ConnectionSummary) -> String {
         let host = conn.metadata?.host?.lowercased() ?? ""
         let network = conn.metadata?.network?.lowercased() ?? ""
 
         if host.contains("google") || host.contains("gstatic") {
-            return ("shield.fill", nativeSecondaryLabel)
+            return "shield.fill"
         }
         if host.contains("icloud") || host.contains("apple") {
-            return ("icloud.fill", T.accent)
+            return "icloud.fill"
         }
         if host.contains("github") {
-            return ("terminal.fill", nativeSecondaryLabel)
+            return "terminal.fill"
         }
         if host.contains("twitter") || host.contains("x.com") {
-            return ("lock.fill", T.positiveColor)
+            return "lock.fill"
         }
         if host.contains("amazon") {
-            return ("cart.fill", T.warningColor)
+            return "cart.fill"
         }
         if network.contains("udp") {
-            return ("dot.radiowaves.left.and.right", T.uploadColor)
+            return "dot.radiowaves.left.and.right"
         }
         if network.contains("tcp") {
-            return ("network", T.accent)
+            return "network"
         }
-        return ("globe", nativeSecondaryLabel)
+        return "globe"
     }
 
     func connectionSearchText(for conn: ConnectionSummary) -> String {

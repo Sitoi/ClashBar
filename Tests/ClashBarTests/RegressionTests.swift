@@ -174,6 +174,38 @@ struct RegressionTests {
         #expect(store.visibleProxyGroups(hideHiddenGroups: false, currentMode: .global).count == 3)
     }
 
+    @Test @MainActor func `log filters use the displayed levels for search and keep source order`() {
+        let model = LogsViewModel()
+        let warning = AppErrorLogEntry(source: .mihomo, level: " wArN ", message: "DNS")
+        let error = AppErrorLogEntry(source: .mihomo, level: "ERR", message: "TCP")
+        let logs = [
+            warning,
+            AppErrorLogEntry(level: "warning", message: "DNS"),
+            AppErrorLogEntry(source: .mihomo, level: "debug", message: "UDP"),
+            error,
+        ]
+        model.selectedSources = [.mihomo]
+        model.selectedLevels = [.warning, .error]
+        model.updateVisibleLogs(from: logs) { $0.rawValue }
+        #expect(model.visibleLogs == [warning, error])
+
+        model.searchText = " 内核 WARNING "
+        model.updateVisibleLogs(from: logs) { $0 == .mihomo ? "内核" : "ClashBar" }
+        #expect(model.visibleLogs == [warning])
+        #expect(LogLevelFilter(level: "debug") == .info)
+        #expect(LogLevelFilter(level: "warning: error") == .error)
+    }
+
+    @Test @MainActor func `log filters limit the input before searching`() {
+        let model = LogsViewModel()
+        let logs = (0...120).map { AppErrorLogEntry(level: "info", message: "row-\($0)") }
+        model.updateVisibleLogs(from: logs) { $0.rawValue }
+        #expect(model.visibleLogs == Array(logs.prefix(120)))
+        model.searchText = "row-120"
+        model.updateVisibleLogs(from: logs) { $0.rawValue }
+        #expect(model.visibleLogs.isEmpty)
+    }
+
     @Test @MainActor func `rule badges count matching policies before type filtering`() {
         let viewModel = RulesViewModel()
         let rules = ["GeoSite", "GeoIP", "Rule-Set", "Match"].map {

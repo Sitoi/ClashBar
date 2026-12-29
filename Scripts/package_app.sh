@@ -30,42 +30,10 @@ if [ -n "$TARGET_ARCH" ]; then
 fi
 swift build "${BUILD_ARGS[@]}"
 
-if [ -n "$TARGET_ARCH" ]; then
-  BIN_CANDIDATE="$ROOT/.build/${TARGET_ARCH}-apple-macosx/release/ClashBar"
-  RESOURCE_BUNDLE_CANDIDATE="$ROOT/.build/${TARGET_ARCH}-apple-macosx/release/ClashBar_ClashBar.bundle"
-  HELPER_BIN_CANDIDATE="$ROOT/.build/${TARGET_ARCH}-apple-macosx/release/ClashBarProxyHelper"
-  BIN_PATTERN="*/${TARGET_ARCH}-apple-macosx/release/ClashBar"
-  RESOURCE_BUNDLE_PATTERN="*/${TARGET_ARCH}-apple-macosx/release/ClashBar_ClashBar.bundle"
-  HELPER_PATTERN="*/${TARGET_ARCH}-apple-macosx/release/ClashBarProxyHelper"
-else
-  BIN_CANDIDATE="$ROOT/.build/release/ClashBar"
-  RESOURCE_BUNDLE_CANDIDATE="$ROOT/.build/release/ClashBar_ClashBar.bundle"
-  HELPER_BIN_CANDIDATE="$ROOT/.build/release/ClashBarProxyHelper"
-  BIN_PATTERN="*/release/ClashBar"
-  RESOURCE_BUNDLE_PATTERN="*/release/ClashBar_ClashBar.bundle"
-  HELPER_PATTERN="*/release/ClashBarProxyHelper"
-fi
-
-resolve_build_artifact() {
-  local candidate="$1"
-  local artifact_type="$2"
-  local release_pattern="$3"
-
-  if [ "$artifact_type" = "file" ] && [ -f "$candidate" ]; then
-    echo "$candidate"
-    return
-  fi
-  if [ "$artifact_type" = "dir" ] && [ -d "$candidate" ]; then
-    echo "$candidate"
-    return
-  fi
-
-  local find_type="f"
-  if [ "$artifact_type" = "dir" ]; then
-    find_type="d"
-  fi
-  find "$ROOT/.build" -path "$release_pattern" -type "$find_type" | head -n 1 || true
-}
+BIN_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
+BIN="$BIN_DIR/ClashBar"
+RESOURCE_BUNDLE="$BIN_DIR/ClashBar_ClashBar.bundle"
+HELPER_BIN="$BIN_DIR/ClashBarProxyHelper"
 
 artifact_size_bytes() {
   stat -f%z "$1"
@@ -121,59 +89,6 @@ strip_binary_if_enabled() {
   echo "$label stripped: $(format_bytes "$before_bytes") -> $(format_bytes "$after_bytes")"
 }
 
-resolve_mihomo_install_path() {
-  local filename="${1:-mihomo}"
-  local bundle_dir="$APP/Contents/Resources/ClashBar_ClashBar.bundle"
-  local resources_dir="$APP/Contents/Resources"
-  local candidates=(
-    "$bundle_dir/$filename"
-    "$bundle_dir/bin/$filename"
-    "$bundle_dir/Resources/bin/$filename"
-    "$resources_dir/bin/$filename"
-    "$resources_dir/Resources/bin/$filename"
-    "$resources_dir/$filename"
-  )
-  local path=""
-
-  for path in "${candidates[@]}"; do
-    if [ -f "$path" ]; then
-      echo "$path"
-      return
-    fi
-  done
-
-  for path in "${candidates[@]}"; do
-    if [ -d "$(dirname "$path")" ]; then
-      echo "$path"
-      return
-    fi
-  done
-
-  echo "$bundle_dir/$filename"
-}
-
-remove_bundled_mihomo_candidates() {
-  local filename="$1"
-  local path=""
-
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    if [ -f "$path" ]; then
-      rm -f "$path"
-    fi
-  done < <(printf '%s\n' \
-    "$(resolve_mihomo_install_path "$filename")" \
-    "$APP/Contents/Resources/ClashBar_ClashBar.bundle/bin/$filename" \
-    "$APP/Contents/Resources/ClashBar_ClashBar.bundle/Resources/bin/$filename" \
-    "$APP/Contents/Resources/bin/$filename" \
-    "$APP/Contents/Resources/Resources/bin/$filename" \
-    "$APP/Contents/Resources/$filename" | awk '!seen[$0]++')
-}
-
-BIN="$(resolve_build_artifact "$BIN_CANDIDATE" file "$BIN_PATTERN")"
-RESOURCE_BUNDLE="$(resolve_build_artifact "$RESOURCE_BUNDLE_CANDIDATE" dir "$RESOURCE_BUNDLE_PATTERN")"
-HELPER_BIN="$(resolve_build_artifact "$HELPER_BIN_CANDIDATE" file "$HELPER_PATTERN")"
-
 if [ ! -f "$BIN" ]; then
   echo "Build output not found: $BIN" >&2
   exit 1
@@ -191,6 +106,21 @@ if [ ! -f "$HELPER_PLIST_SOURCE" ]; then
   exit 1
 fi
 
+MIHOMO_SOURCE_PATH=""
+if [ "$BUNDLE_MIHOMO_BINARY" = "1" ]; then
+  LOCAL_MIHOMO="$ROOT/Sources/ClashBar/Resources/bin/mihomo"
+  if [ -s "$PREPROCESSED_MIHOMO_PATH" ]; then
+    MIHOMO_SOURCE_PATH="$PREPROCESSED_MIHOMO_PATH"
+  elif [ -s "$LOCAL_MIHOMO" ]; then
+    MIHOMO_SOURCE_PATH="$LOCAL_MIHOMO"
+  elif [ "$REQUIRE_MIHOMO_BINARY" = "1" ]; then
+    echo "Missing mihomo. Run Scripts/preprocess.sh before packaging." >&2
+    exit 1
+  else
+    echo "Warning: no mihomo binary found. Packaging without a core." >&2
+  fi
+fi
+
 rm -rf "$APP"
 mkdir -p \
   "$APP/Contents/MacOS" \
@@ -201,37 +131,18 @@ mkdir -p \
 cp "$BIN" "$APP/Contents/MacOS/ClashBar"
 chmod +x "$APP/Contents/MacOS/ClashBar"
 
-rm -rf "$APP/Contents/Resources/ClashBar_ClashBar.bundle"
 cp -R "$RESOURCE_BUNDLE" "$APP/Contents/Resources/ClashBar_ClashBar.bundle"
+# Older incremental builds may retain raw or compressed payloads inside SwiftPM's resource bundle.
+find "$APP/Contents/Resources" -type f \( -name mihomo -o -name mihomo.gz \) -delete
 
-if [ "$BUNDLE_MIHOMO_BINARY" = "1" ]; then
-  if [ -f "$PREPROCESSED_MIHOMO_PATH" ]; then
-    MIHOMO_SOURCE_PATH="$PREPROCESSED_MIHOMO_PATH"
-  elif [ -f "$(resolve_mihomo_install_path "mihomo")" ]; then
-    MIHOMO_SOURCE_PATH="$(resolve_mihomo_install_path "mihomo")"
-  else
-    MIHOMO_SOURCE_PATH=""
-  fi
-
-  if [ -n "$MIHOMO_SOURCE_PATH" ]; then
-    MIHOMO_INSTALL_PATH="$(resolve_mihomo_install_path "mihomo.gz")"
-    mkdir -p "$(dirname "$MIHOMO_INSTALL_PATH")"
-    remove_bundled_mihomo_candidates "mihomo"
-    remove_bundled_mihomo_candidates "mihomo.gz"
-    gzip -c "$MIHOMO_SOURCE_PATH" > "$MIHOMO_INSTALL_PATH"
-    chmod 644 "$MIHOMO_INSTALL_PATH"
-    echo "Bundled compressed mihomo payload: $MIHOMO_INSTALL_PATH"
-  elif [ "$REQUIRE_MIHOMO_BINARY" = "1" ]; then
-    echo "Missing preprocessed mihomo binary: $PREPROCESSED_MIHOMO_PATH" >&2
-    echo "Run ./Scripts/preprocess.sh (or ./Scripts/build.sh app/all) before packaging." >&2
-    exit 1
-  else
-    echo "Warning: preprocessed mihomo binary not found, and no bundled mihomo resource was available."
-  fi
-else
-  remove_bundled_mihomo_candidates "mihomo"
-  remove_bundled_mihomo_candidates "mihomo.gz"
-  echo "Skipped bundling mihomo payload."
+BUNDLES_MIHOMO_CORE_PLIST_VALUE="<false/>"
+if [ -n "$MIHOMO_SOURCE_PATH" ]; then
+  MIHOMO_INSTALL_PATH="$APP/Contents/Resources/bin/mihomo.gz"
+  mkdir -p "$(dirname "$MIHOMO_INSTALL_PATH")"
+  gzip -9 -n -c "$MIHOMO_SOURCE_PATH" > "$MIHOMO_INSTALL_PATH"
+  chmod 644 "$MIHOMO_INSTALL_PATH"
+  BUNDLES_MIHOMO_CORE_PLIST_VALUE="<true/>"
+  print_artifact_size "Bundled mihomo" "$MIHOMO_INSTALL_PATH"
 fi
 
 cp "$HELPER_BIN" "$APP/Contents/Library/HelperTools/$HELPER_LABEL"
@@ -249,12 +160,6 @@ if [ -f "$PREPROCESSED_ICON_PATH" ]; then
   ICON_PLIST_ENTRY="<key>CFBundleIconFile</key><string>${APP_NAME}.icns</string>"
 else
   echo "Warning: preprocessed icon not found at $PREPROCESSED_ICON_PATH"
-fi
-
-if [ "$BUNDLE_MIHOMO_BINARY" = "1" ]; then
-  BUNDLES_MIHOMO_CORE_PLIST_VALUE="<true/>"
-else
-  BUNDLES_MIHOMO_CORE_PLIST_VALUE="<false/>"
 fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST

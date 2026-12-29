@@ -1882,6 +1882,63 @@ struct DashboardTests {
         #expect(model.logsStreamLevelFilter() != "debug")
     }
 
+    @Test func `buffered logs keep the newest entries across the visibility limit`() async throws {
+        try await self.withStubModel { model in
+            model.errorLogs = [AppErrorLogEntry(source: .clashbar, level: "info", message: "old")]
+            let limit = model.hiddenPanelMaxInMemoryLogEntries
+            for index in 0...limit {
+                model.appendMihomoLog(level: "info", message: String(index))
+            }
+            model.flushPendingMihomoLogsIfNeeded()
+            #expect(model.errorLogs.map(\.message) == (1...limit).reversed().map(String.init))
+
+            model.isPanelPresented = true
+            model.appendLog(level: "info", message: "new")
+            #expect(model.errorLogs.count == limit + 1)
+            #expect(model.errorLogs.first?.message == "new")
+            #expect(model.errorLogs.last?.message == "1")
+        }
+    }
+
+    @Test func `panel text keeps contrast across macOS appearances`() throws {
+        typealias T = MenuBarLayoutTokens
+        let labels = [
+            T.primaryLabel, T.detailLabel, T.secondaryLabel, T.categoryColor,
+            T.positiveColor, T.warningColor, T.criticalColor,
+        ]
+        func linear(_ value: CGFloat) -> CGFloat {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        func luminance(_ rgb: NSColor) -> CGFloat {
+            0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        }
+
+        for name: NSAppearance.Name in [
+            .aqua,
+            .darkAqua,
+            .accessibilityHighContrastAqua,
+            .accessibilityHighContrastDarkAqua,
+        ] {
+            let appearance = try #require(NSAppearance(named: name))
+            appearance.performAsCurrentDrawingAppearance {
+                guard let window = NSColor.windowBackgroundColor.usingColorSpace(.sRGB) else {
+                    Issue.record("Cannot resolve the window background")
+                    return
+                }
+                let background = luminance(window)
+                for label in labels {
+                    guard let ink = NSColor(label).usingColorSpace(.sRGB) else {
+                        Issue.record("Cannot resolve \(label)")
+                        continue
+                    }
+                    let text = luminance(ink) * ink.alphaComponent + background * (1 - ink.alphaComponent)
+                    let ratio = (max(text, background) + 0.05) / (min(text, background) + 0.05)
+                    #expect(ratio >= 4.5, "\(name.rawValue) · \(label)")
+                }
+            }
+        }
+    }
+
     @Test func `proxy group labels keep configured icons and split only leading emoji`() {
         let cases: [(String, Character?, String)] = [
             ("美国节点", nil, "美国节点"),
@@ -1920,7 +1977,7 @@ struct DashboardTests {
         #expect(measure(title).width == row.width + 2 * MenuBarLayoutTokens.panelInset)
         #expect(short.height == MenuBarLayoutTokens.proxyGroupRowHeight + 2 * MenuBarLayoutTokens.space6)
         #expect(address.width > short.width && address.width < longest.width)
-        #expect(address.height > short.height)
+        #expect(address.height == MenuBarLayoutTokens.menuDetailRowHeight + 2 * MenuBarLayoutTokens.space6)
         #expect(longest.width == 560)
         #expect(longest.height == short.height)
     }
@@ -1960,6 +2017,43 @@ struct DashboardTests {
         }
     }
 
+    @Test func `node menu opens on the current node below a fixed heading`() async throws {
+        typealias T = MenuBarLayoutTokens
+        let nodes = (1...45).map { "Tokyo \($0)" }
+        let menu = AttachedMenuSurface(maxHeight: .infinity) {
+            FrozenPopoverNodesList(nodes: nodes, types: [:], selection: nodes[27], emptyText: "-") { _ in
+                Text("Tokyo").frame(height: T.sectionHeaderHeight)
+            } row: { name in
+                AttachedPopoverMenuItem(title: name) {}
+            }
+        }
+        let panel = NSPanel(
+            contentRect: CGRect(x: 0, y: 0, width: 300, height: 470),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        let view = NSHostingView(rootView: menu)
+        panel.contentView = view
+        defer { panel.contentView = nil }
+        panel.setContentSize(CGSize(width: 300, height: 470))
+
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = scrollView(in: child) { return scroll }
+            }
+            return nil
+        }
+
+        view.layoutSubtreeIfNeeded()
+        let scroll = try #require(scrollView(in: view))
+        let center = 27.5 * T.proxyGroupRowHeight
+        for _ in 0..<20 where abs(scroll.documentVisibleRect.midY - center) > 1 {
+            try await Task.sleep(for: .milliseconds(10))
+            view.layoutSubtreeIfNeeded()
+        }
+        #expect(scroll.frame.height == 470 - T.sectionHeaderHeight - 2 * T.space6)
+        #expect(abs(scroll.documentVisibleRect.midY - center) <= 1)
+    }
+
     @Test func `offscreen nodes size the menu regardless of list order`() {
         let short = (1...200).map { "HK \($0)" }
         let name = "香港 01 · 深港专线 · Streaming & Gaming"
@@ -1995,7 +2089,7 @@ struct DashboardTests {
         let one = measure(1)
         let full = measure(6)
         #expect(one.width == MenuBarLayoutTokens.panelWidth)
-        #expect(full.height > one.height)
+        #expect(full.height - one.height == 5 * MenuBarLayoutTokens.menuDetailRowHeight)
         #expect(measure(20) == full)
     }
 

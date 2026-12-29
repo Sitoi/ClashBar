@@ -3,15 +3,6 @@ import SwiftUI
 // swiftlint:disable:next type_name
 private typealias T = MenuBarLayoutTokens
 
-private struct SettingsSelectionRowConfiguration<Option: Hashable> {
-    let title: String
-    let symbol: String
-    let selection: Option
-    let options: [Option]
-    let optionTitle: (Option) -> String
-    let onSelect: (Option) -> Void
-}
-
 struct SystemTabView: TranslatingView {
     @EnvironmentObject var appViewModel: AppViewModel
     @EnvironmentObject var remoteMachineStore: RemoteMachineStore
@@ -27,41 +18,34 @@ struct SystemTabView: TranslatingView {
         isOn: Binding<Bool>,
         isDisabled: Bool = false) -> some View
     {
-        HStack(spacing: T.space8) {
-            self.controlRowLabel(symbol: symbol, title: title)
-                .layoutPriority(1)
-            Spacer(minLength: 0)
+        self.controlRow(title, symbol: symbol) {
             Toggle(title, isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .disabled(isDisabled)
         }
-        .padding(.horizontal, T.space4)
-        .frame(height: SettingsLayout.rowHeight)
     }
 
     private func settingsMenuRow(_ title: String, symbol: String, @ViewBuilder control: () -> some View) -> some View {
-        HStack(spacing: T.space8) {
-            self.controlRowLabel(symbol: symbol, title: title)
-                .layoutPriority(1)
-            Spacer(minLength: 0)
+        self.controlRow(title, symbol: symbol) {
             control()
-                .fillControlWidth()
-                .frame(width: self.settingsMenuControlWidth, alignment: .trailing)
+                .buttonStyle(.borderless)
+                .fixedSize()
         }
-        .padding(.horizontal, T.space4)
-        .frame(height: SettingsLayout.rowHeight)
     }
 
-    private func settingsSelectionRow(
-        _ configuration: SettingsSelectionRowConfiguration<some Hashable>) -> some View
+    private func settingsSelectionRow<Option: CaseIterable & Hashable>(
+        title: String,
+        symbol: String,
+        selection: Option,
+        optionTitle: @escaping (Option) -> String,
+        onSelect: @escaping (Option) -> Void) -> some View where Option.AllCases: RandomAccessCollection
     {
-        let selection = Binding(get: { configuration.selection }, set: { configuration.onSelect($0) })
-        return self.settingsMenuRow(configuration.title, symbol: configuration.symbol) {
-            Picker(configuration.title, selection: selection) {
-                ForEach(configuration.options, id: \.self) { option in
-                    Text(configuration.optionTitle(option)).tag(option)
+        self.settingsMenuRow(title, symbol: symbol) {
+            Picker(title, selection: Binding(get: { selection }, set: { onSelect($0) })) {
+                ForEach(Option.allCases, id: \.self) { option in
+                    Text(optionTitle(option)).tag(option)
                 }
             }
             .labelsHidden()
@@ -88,12 +72,7 @@ struct SystemTabView: TranslatingView {
                     self.appViewModel.editRemotePort(key, text: value)
                 }
             })
-        return HStack(spacing: T.space8) {
-            self.controlRowLabel(symbol: symbol, title: title)
-                .layoutPriority(1)
-
-            Spacer(minLength: 0)
-
+        return self.controlRow(title, symbol: symbol) {
             TextField(self.tr("ui.placeholder.port"), text: text)
                 .textFieldStyle(.plain)
                 .focused(self.$focusedPort, equals: key)
@@ -156,22 +135,75 @@ struct SystemTabView: TranslatingView {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    func maintenanceActionButton(_ title: String, symbol: String, action: @escaping () async -> Void) -> some View {
-        Button {
-            Task { await action() }
-        } label: {
-            Label {
+    private func maintenanceButton(
+        _ title: String,
+        symbol: String,
+        tint: Color? = nil,
+        loading: Bool = false,
+        action: @escaping () -> Void) -> some View
+    {
+        Button(action: action) {
+            HStack(spacing: T.space6) {
+                Group {
+                    if loading {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: symbol)
+                            .foregroundStyle(tint ?? self.nativeSecondaryLabel)
+                    }
+                }
+                .frame(width: T.rowIconWidth, height: T.rowIconWidth)
                 Text(title)
+                    .foregroundStyle(T.detailLabel)
                     .lineLimit(1)
-                    .multilineTextAlignment(.center)
-            } icon: {
-                Image(systemName: symbol)
+                    .minimumScaleFactor(T.minimumScale)
             }
-            .frame(maxWidth: .infinity, alignment: .center)
+            .font(.app(size: T.FontSize.callout, weight: .medium))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .menuRowPadding(vertical: T.space1)
+            .contentShape(Rectangle())
         }
-        .appBorderedButtonStyle()
-        .controlSize(.small)
-        .disabled(!self.maintenanceActionEnabled)
+        .buttonStyle(.borderless)
+        .help(title)
+    }
+
+    private var maintenance: some View {
+        let geo = self.geoUpdateFeedback
+        return VStack(spacing: 0) {
+            self.menuSectionHeader(self.tr("ui.section.maintenance"), symbol: "wrench.and.screwdriver")
+            HStack(spacing: T.space8) {
+                self.maintenanceButton(self.tr("ui.action.flush_fakeip_cache"), symbol: "externaldrive.badge.minus") {
+                    Task { await self.appViewModel.flushFakeIPCache() }
+                }
+                self.maintenanceButton(
+                    self.tr("ui.action.flush_dns_cache"),
+                    symbol: "network.badge.shield.half.filled")
+                {
+                    Task { await self.appViewModel.flushDNSCache() }
+                }
+            }
+            .disabled(!self.maintenanceActionEnabled)
+            .frame(height: SettingsLayout.rowHeight)
+
+            HStack(spacing: T.space8) {
+                self.maintenanceButton(
+                    self.tr("ui.action.update_geo_database"),
+                    symbol: geo.symbol,
+                    tint: geo.tint,
+                    loading: self.appViewModel.isGeoUpdateInFlight)
+                {
+                    Task { await self.appViewModel.upgradeGeo() }
+                }
+                .disabled(!self.geoUpdateActionEnabled)
+
+                if self.layout.local {
+                    self.maintenanceButton(self.tr("ui.action.open_core_directory"), symbol: "folder") {
+                        self.appViewModel.showCoreDirectoryInFinder()
+                    }
+                }
+            }
+            .frame(height: SettingsLayout.rowHeight)
+        }
     }
 
     func statusBarModeLabel(_ mode: StatusBarDisplayMode) -> String {
@@ -196,10 +228,6 @@ struct SystemTabView: TranslatingView {
         }
     }
 
-    var settingsMenuControlWidth: CGFloat {
-        min(152, max(118, T.contentWidth * 0.44))
-    }
-
     var settingsPortFieldWidth: CGFloat {
         min(108, max(92, T.contentWidth * 0.31))
     }
@@ -212,25 +240,11 @@ struct SystemTabView: TranslatingView {
         self.appViewModel.isRuntimeRunning && !self.appViewModel.isGeoUpdateInFlight
     }
 
-    var geoUpdateFeedbackSymbol: String? {
+    private var geoUpdateFeedback: (symbol: String, tint: Color) {
         switch self.appViewModel.geoUpdateState {
-        case .idle, .updating:
-            nil
-        case .succeeded:
-            "checkmark.circle"
-        case .failed:
-            "exclamationmark.triangle"
-        }
-    }
-
-    var geoUpdateFeedbackColor: Color {
-        switch self.appViewModel.geoUpdateState {
-        case .succeeded:
-            nativePositive.opacity(T.Opacity.solid)
-        case .failed:
-            nativeCritical.opacity(T.Opacity.solid)
-        default:
-            nativeSecondaryLabel
+        case .idle, .updating: ("arrow.down.circle", self.nativeSecondaryLabel)
+        case .succeeded: ("checkmark.circle", self.nativePositive.opacity(T.Opacity.solid))
+        case .failed: ("exclamationmark.triangle", self.nativeCritical.opacity(T.Opacity.solid))
         }
     }
 
@@ -250,16 +264,12 @@ struct SystemTabView: TranslatingView {
         Button {
             self.showRemoteMachineManager = true
         } label: {
-            HStack {
-                self.controlRowLabel(symbol: "server.rack", title: self.tr("ui.machine.manage"))
-                Spacer()
+            self.controlRow(self.tr("ui.machine.manage"), symbol: "server.rack") {
                 Image(systemName: "chevron.right")
-                    .frame(width: T.rowIconWidth)
+                    .frame(width: T.listActionSize)
                     .font(.app(size: T.FontSize.caption, weight: .semibold))
                     .foregroundStyle(self.nativeSecondaryLabel)
             }
-            .padding(.horizontal, T.space4)
-            .frame(height: SettingsLayout.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -269,38 +279,34 @@ struct SystemTabView: TranslatingView {
     @ViewBuilder
     private var appPreferences: some View {
         let mode = self.remoteMachineStore.startupMode ?? .local
-        self.settingsSelectionRow(.init(
+        self.settingsSelectionRow(
             title: self.tr("ui.settings.app_mode"),
             symbol: "rectangle.connected.to.line.below",
             selection: mode,
-            options: StartupMode.allCases,
             optionTitle: { self.tr($0.titleKey) },
             onSelect: { selection in
                 Task { await self.appViewModel.setAppMode(selection) }
-            }))
+            })
             .disabled(!self.appViewModel.canSwitchMachine)
         self.machineManagerRow
-        self.settingsSelectionRow(.init(
+        self.settingsSelectionRow(
             title: self.tr("ui.settings.menu_bar_style"),
             symbol: "menubar.rectangle",
             selection: self.appViewModel.statusBarDisplayMode,
-            options: StatusBarDisplayMode.allCases,
             optionTitle: self.statusBarModeLabel,
-            onSelect: { self.appViewModel.statusBarDisplayMode = $0 }))
-        self.settingsSelectionRow(.init(
+            onSelect: { self.appViewModel.statusBarDisplayMode = $0 })
+        self.settingsSelectionRow(
             title: self.tr("ui.settings.language"),
             symbol: "character.book.closed",
             selection: self.appViewModel.uiLanguage,
-            options: AppLanguage.allCases,
             optionTitle: { $0 == .zhHans ? self.tr("ui.language.zh_hans") : self.tr("ui.language.en") },
-            onSelect: self.appViewModel.setUILanguage))
-        self.settingsSelectionRow(.init(
+            onSelect: self.appViewModel.setUILanguage)
+        self.settingsSelectionRow(
             title: self.tr("ui.settings.appearance"),
             symbol: "circle.lefthalf.filled",
             selection: self.appViewModel.appearanceMode,
-            options: AppAppearanceMode.allCases,
             optionTitle: self.appearanceModeLabel,
-            onSelect: self.appViewModel.setAppearanceMode))
+            onSelect: self.appViewModel.setAppearanceMode)
     }
 
     var body: some View {
@@ -314,33 +320,6 @@ struct SystemTabView: TranslatingView {
         ]
         let local = self.layout.local
         let hasConfig = self.layout.hasConfig
-        let coreToggleItems: [(id: String, title: String, symbol: String, isOn: Binding<Bool>)] = [
-            (
-                AppViewModel.EditableCoreSetting.allowLan.id,
-                self.tr("ui.settings.allow_lan"),
-                "network",
-                self.editableCoreSettingBinding(.allowLan)),
-            (
-                AppViewModel.EditableCoreSetting.ipv6.id,
-                self.tr("ui.settings.ipv6"),
-                "globe",
-                self.editableCoreSettingBinding(.ipv6)),
-            (
-                AppViewModel.EditableCoreSetting.tcpConcurrent.id,
-                self.tr("ui.settings.tcp_concurrent"),
-                "point.3.connected.trianglepath.dotted",
-                self.editableCoreSettingBinding(.tcpConcurrent)),
-        ]
-        let maintenanceActions: [(titleKey: String, symbol: String, action: @MainActor () async -> Void)] = [
-            (
-                "ui.action.flush_fakeip_cache",
-                "externaldrive.badge.minus",
-                { await self.appViewModel.flushFakeIPCache() }),
-            (
-                "ui.action.flush_dns_cache",
-                "network.badge.shield.half.filled",
-                { await self.appViewModel.flushDNSCache() }),
-        ]
         return VStack(alignment: .leading, spacing: SettingsLayout.sectionSpacing) {
             VStack(spacing: 0) {
                 self.menuSectionHeader(
@@ -375,11 +354,11 @@ struct SystemTabView: TranslatingView {
                     self.menuSectionHeader(
                         self.tr("ui.section.core_settings"),
                         symbol: "gearshape.2")
-                    ForEach(coreToggleItems, id: \.id) { item in
+                    ForEach(SettingsLayout.coreToggles, id: \.setting) { item in
                         self.settingsToggleRow(
-                            item.title,
+                            self.tr(item.titleKey),
                             symbol: item.symbol,
-                            isOn: item.isOn,
+                            isOn: self.editableCoreSettingBinding(item.setting),
                             isDisabled: self.appViewModel.isCoreSettingSyncing)
                     }
                 }
@@ -396,67 +375,11 @@ struct SystemTabView: TranslatingView {
                                 symbol: item.symbol,
                                 key: item.key,
                                 local: item.text)
-                                .frame(height: SettingsLayout.rowHeight)
                         }
                     }
-                    .padding(.horizontal, T.space4)
                 }
 
-                VStack(spacing: 0) {
-                    self.menuSectionHeader(
-                        self.tr("ui.section.maintenance"),
-                        symbol: "wrench.and.screwdriver")
-
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: T.space6) {
-                            ForEach(maintenanceActions, id: \.titleKey) { item in
-                                self.maintenanceActionButton(self.tr(item.titleKey), symbol: item.symbol) {
-                                    await item.action()
-                                }
-                            }
-                        }
-                        .frame(height: SettingsLayout.rowHeight)
-
-                        HStack(spacing: T.space6) {
-                            Button {
-                                Task { await self.appViewModel.upgradeGeo() }
-                            } label: {
-                                HStack(spacing: T.space4) {
-                                    Group {
-                                        if self.appViewModel.isGeoUpdateInFlight {
-                                            ProgressView()
-                                                .controlSize(.mini)
-                                        } else if let symbol = self.geoUpdateFeedbackSymbol {
-                                            Image(systemName: symbol)
-                                                .foregroundStyle(self.geoUpdateFeedbackColor)
-                                        } else {
-                                            Image(systemName: "arrow.down.circle")
-                                        }
-                                    }
-                                    .frame(width: 16, height: 16)
-                                    Text(self.tr("ui.action.update_geo_database"))
-                                }
-                                .frame(maxWidth: .infinity, alignment: .center)
-                            }
-                            .appBorderedButtonStyle()
-                            .controlSize(.small)
-                            .disabled(!self.geoUpdateActionEnabled)
-
-                            if local {
-                                Button {
-                                    self.appViewModel.showCoreDirectoryInFinder()
-                                } label: {
-                                    Label(self.tr("ui.action.open_core_directory"), systemImage: "folder")
-                                        .frame(maxWidth: .infinity, alignment: .center)
-                                }
-                                .appBorderedButtonStyle()
-                                .controlSize(.small)
-                            }
-                        }
-                        .frame(height: SettingsLayout.rowHeight)
-                    }
-                    .padding(.horizontal, T.space4)
-                }
+                self.maintenance
             }
         }
     }
@@ -466,12 +389,7 @@ struct SystemTabView: TranslatingView {
         Button {
             self.isExceptionsExpanded.toggle()
         } label: {
-            HStack(spacing: T.space8) {
-                self.controlRowLabel(
-                    symbol: "arrowshape.turn.up.right.circle",
-                    title: self.tr("ui.section.system_proxy_exceptions"))
-                    .layoutPriority(1)
-                Spacer(minLength: 0)
+            self.controlRow(self.tr("ui.section.system_proxy_exceptions"), symbol: "arrowshape.turn.up.right.circle") {
                 HStack(spacing: T.space2) {
                     let count = self.appViewModel.systemProxyExceptions.count
                     if count > 0 {
@@ -480,15 +398,13 @@ struct SystemTabView: TranslatingView {
                             .lineLimit(1)
                     }
                     Image(systemName: "chevron.right")
-                        .frame(width: T.rowIconWidth)
+                        .frame(width: T.listActionSize)
                         .font(.app(size: T.FontSize.caption, weight: .semibold))
                         .foregroundStyle(nativeTertiaryLabel)
                         .rotationEffect(.degrees(self.isExceptionsExpanded ? 90 : 0))
                 }
                 .font(.app(size: T.FontSize.caption, weight: .medium))
             }
-            .padding(.horizontal, T.space4)
-            .frame(height: SettingsLayout.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -562,39 +478,5 @@ struct SystemTabView: TranslatingView {
         }
         .menuRowPadding(vertical: T.space4)
         .padding(.leading, T.rowTextOffset)
-    }
-}
-
-extension MenuBarRootView {
-    func settingsFeedback(_ feedback: SystemFeedbackState) -> some View {
-        let tint = switch feedback.kind {
-        case .error: T.criticalColor
-        case .warning: T.warningColor
-        case .success: T.positiveColor
-        }
-        return HStack(spacing: T.space6) {
-            Image(systemName: feedback.symbol)
-                .foregroundStyle(tint)
-                .frame(width: T.rowIconWidth)
-            Text(feedback.message)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(feedback.message)
-            Button {
-                switch feedback.kind {
-                case .error: self.appViewModel.settingsErrorMessage = nil
-                case .warning: self.appViewModel.launchAtLoginErrorMessage = nil
-                case .success: self.appViewModel.settingsSavedMessage = nil
-                }
-            } label: {
-                Image(systemName: "xmark")
-                    .frame(width: T.rowIconWidth, height: T.rowIconWidth)
-                    .contentShape(Rectangle())
-            }
-            .foregroundStyle(self.nativeSecondaryLabel)
-            .buttonStyle(.plain)
-            .accessibilityLabel(self.tr("ui.action.close"))
-        }
-        .font(.app(size: T.FontSize.caption, weight: .medium))
     }
 }

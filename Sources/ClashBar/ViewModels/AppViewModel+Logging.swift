@@ -90,8 +90,11 @@ extension AppViewModel {
         guard !entries.isEmpty else { return }
 
         let maxEntries = isPanelPresented ? maxInMemoryLogEntries : hiddenPanelMaxInMemoryLogEntries
-        let combined = entries.reversed() + errorLogs
-        errorLogs = Array(combined.prefix(maxEntries))
+        var combined: [AppErrorLogEntry] = []
+        combined.reserveCapacity(min(maxEntries, entries.count + errorLogs.count))
+        combined.append(contentsOf: entries.reversed().prefix(maxEntries))
+        combined.append(contentsOf: errorLogs.prefix(maxEntries - combined.count))
+        errorLogs = combined
     }
 
     private func persistLogEntriesToFile(_ entries: [AppErrorLogEntry]) {

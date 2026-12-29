@@ -41,11 +41,7 @@ struct LogsTabView: TranslatingView {
     }
 
     private func refreshData() {
-        self.viewModel.updateVisibleLogs(
-            from: self.logsStore.errorLogs,
-            searchTextContent: { log in self.logSearchTextContent(for: log) },
-            normalizedLevel: { level in self.normalizedLogLevel(level) },
-            levelFilter: { level in self.logLevelFilter(level) })
+        self.viewModel.updateVisibleLogs(from: self.logsStore.errorLogs, sourceLabel: self.logSourceLabel)
     }
 
     func logsControlCard(filteredCount: Int) -> some View {
@@ -75,7 +71,6 @@ struct LogsTabView: TranslatingView {
             {
                 self.appViewModel.copyAllLogs()
             }
-            .help(self.tr("ui.action.copy_all_logs"))
             .disabled(self.logsStore.errorLogs.isEmpty)
 
             self.compactTopIcon(
@@ -86,7 +81,6 @@ struct LogsTabView: TranslatingView {
             {
                 self.appViewModel.clearAllLogs()
             }
-            .help(self.tr("ui.action.clear_all_logs"))
             .disabled(self.logsStore.errorLogs.isEmpty)
         }
     }
@@ -121,11 +115,9 @@ struct LogsTabView: TranslatingView {
     }
 
     func logEntryRow(_ log: AppErrorLogEntry) -> some View {
-        let level = self.normalizedLogLevel(log.level)
-        let levelInfo = self.logLevelPresentation(level)
+        let level = LogLevelFilter(level: log.level)
+        let (tone, symbol) = self.logLevelPresentation(level)
         let parsed = self.parseLogMessage(log.message)
-        let tone = levelInfo.color
-        let symbol = levelInfo.symbol
         let timestamp = ValueFormatter.dateTime(log.timestamp)
         let today = Calendar.current.isDateInToday(log.timestamp)
 
@@ -133,20 +125,20 @@ struct LogsTabView: TranslatingView {
             Image(systemName: symbol)
                 .font(.app(size: T.FontSize.caption, weight: .semibold))
                 .foregroundStyle(tone)
-                .accessibilityLabel(levelInfo.label)
+                .accessibilityLabel(self.tr(level.titleKey))
                 .frame(width: T.rowIconWidth, height: 14)
 
             VStack(alignment: .leading, spacing: T.space2) {
                 HStack(spacing: T.space4) {
                     Text(self.logSourceLabel(log.source))
                         .font(.app(size: T.FontSize.caption, weight: .semibold))
-                        .foregroundStyle(levelInfo.filter == .info ? nativeSecondaryLabel : nativePrimaryLabel)
+                        .foregroundStyle(level == .info ? nativeSecondaryLabel : tone)
 
                     if let protocolTag = parsed.protocolTag {
                         self.logMetadataSeparator
                         Text(protocolTag)
                             .font(.app(size: T.FontSize.caption, weight: .semibold))
-                            .foregroundStyle(parsed.protocolColor)
+                            .foregroundStyle(T.categoryColor)
                     }
 
                     Spacer(minLength: T.space4)
@@ -201,17 +193,6 @@ struct LogsTabView: TranslatingView {
             .foregroundStyle(nativeTertiaryLabel)
     }
 
-    func normalizedLogLevel(_ raw: String) -> String {
-        let lower = raw.trimmed.lowercased()
-        if lower.contains("error") || lower.contains("err") {
-            return "ERROR"
-        }
-        if lower.contains("warn") {
-            return "WARNING"
-        }
-        return "INFO"
-    }
-
     func logSourceLabel(_ source: AppLogSource) -> String {
         switch source {
         case .clashbar: self.tr("ui.log_source.clashbar")
@@ -219,48 +200,18 @@ struct LogsTabView: TranslatingView {
         }
     }
 
-    func logLevelPresentation(_ normalizedLevel: String)
-        -> (filter: LogLevelFilter, label: String, color: Color, symbol: String)
-    {
-        let filter = self.logLevelFilter(normalizedLevel)
-        switch filter {
-        case .error:
-            return (
-                LogLevelFilter.error,
-                self.tr("ui.log_filter.error"),
-                T.criticalColor,
-                "exclamationmark.octagon.fill")
-        case .warning:
-            return (
-                LogLevelFilter.warning,
-                self.tr("ui.log_filter.warning"),
-                T.warningColor,
-                "exclamationmark.triangle.fill")
-        case .info:
-            return (
-                LogLevelFilter.info,
-                self.tr("ui.log_filter.info"),
-                T.accent,
-                "info.circle.fill")
+    private func logLevelPresentation(_ level: LogLevelFilter) -> (color: Color, symbol: String) {
+        switch level {
+        case .error: (T.criticalColor, "exclamationmark.octagon.fill")
+        case .warning: (T.warningColor, "exclamationmark.triangle.fill")
+        case .info: (T.categoryColor, "info.circle")
         }
     }
 
-    func logLevelFilter(_ normalizedLevel: String) -> LogLevelFilter {
-        switch normalizedLevel {
-        case "ERROR":
-            .error
-        case "WARNING":
-            .warning
-        default:
-            .info
-        }
-    }
-
-    func parseLogMessage(_ raw: String)
-    -> (protocolTag: String?, protocolColor: Color, mainText: String, detailText: String?) {
+    func parseLogMessage(_ raw: String) -> (protocolTag: String?, mainText: String, detailText: String?) {
         var message = raw.trimmed
         if message.isEmpty {
-            return (nil, nativeSecondaryLabel, self.tr("ui.common.na"), nil)
+            return (nil, self.tr("ui.common.na"), nil)
         }
 
         if let extracted = firstRegexCapture(in: message, regex: CachedLogRegex.msgField), !extracted.isEmpty {
@@ -273,28 +224,15 @@ struct LogsTabView: TranslatingView {
             message = message.replacingOccurrences(of: trailingBracket, with: "").trimmed
         }
 
-        var protocolTag: String?
-        var protocolColor = T.accent
-        if let tag = firstRegexCapture(in: message, regex: CachedLogRegex.protocolTag) {
-            protocolTag = tag
-            message = message.replacingOccurrences(of: tag, with: "").trimmed
-
-            let upper = tag.uppercased()
-            if upper.contains("UDP") {
-                protocolColor = T.warningColor
-            }
-            if upper.contains("DNS") {
-                protocolColor = T.positiveColor
-            }
-            if upper.contains("HTTP") {
-                protocolColor = T.accent
-            }
+        let protocolTag = self.firstRegexCapture(in: message, regex: CachedLogRegex.protocolTag)
+        if let protocolTag {
+            message = message.replacingOccurrences(of: protocolTag, with: "").trimmed
         }
 
         if message.isEmpty {
             message = raw.trimmed
         }
-        return (protocolTag, protocolColor, message, detailText)
+        return (protocolTag, message, detailText)
     }
 
     func firstRegexCapture(in text: String, regex: NSRegularExpression?) -> String? {
@@ -307,14 +245,6 @@ struct LogsTabView: TranslatingView {
         let captureRange = match.range(at: 1)
         guard captureRange.location != NSNotFound else { return nil }
         return nsText.substring(with: captureRange)
-    }
-
-    func logSearchTextContent(for log: AppErrorLogEntry) -> String {
-        let source = self.logSourceLabel(log.source)
-        let level = self.normalizedLogLevel(log.level)
-        let time = ValueFormatter.dateTime(log.timestamp)
-        let message = log.message
-        return "\(source) \(level) \(time) \(message)"
     }
 }
 

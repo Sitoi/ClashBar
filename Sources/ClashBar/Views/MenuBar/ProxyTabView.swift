@@ -38,7 +38,6 @@ struct ProxyTabView: TranslatingView {
 
     @EnvironmentObject var appViewModel: AppViewModel
     @EnvironmentObject var proxyStore: ProxyStore
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     @AppStorage("clashbar.proxy.group.sort_nodes_by_latency") var sortGroupNodesByLatency: Bool = false
@@ -106,12 +105,6 @@ struct ProxyTabView: TranslatingView {
         return "\(firstSSID) +\(remainingCount)"
     }
 
-    private func configMenuSSIDBadgeTint(for context: ConfigMenuItemContext) -> Color {
-        context.isCurrentSSIDBound
-            ? self.nativePositive.opacity(T.Opacity.solid)
-            : self.nativeInfo.opacity(T.Opacity.solid)
-    }
-
     private func makeConfigMenuItemContext(for name: String) -> ConfigMenuItemContext {
         let remoteSubscription = self.appViewModel.remoteConfigSubscriptions[name]
         let isRemote = remoteSubscription != nil
@@ -177,13 +170,18 @@ struct ProxyTabView: TranslatingView {
             tint: failed ? self.nativeCritical : self.nativeAccent,
             baseTint: failed ? self.nativeCritical : self.nativeSecondaryLabel,
             isLoading: phase == .refreshing,
+            size: T.listActionSize,
             fontSize: T.FontSize.caption)
         {
             await self.appViewModel.refreshRemoteConfigFile(named: context.name)
         }
     }
 
-    private func configMenuItem(for context: ConfigMenuItemContext, dismiss: @escaping () -> Void) -> some View {
+    private func configMenuItem(
+        for context: ConfigMenuItemContext,
+        reserveRefresh: Bool = false,
+        dismiss: @escaping () -> Void) -> some View
+    {
         AttachedPopoverMenuItem(
             title: context.name,
             subtitle: context.remoteSubtitle,
@@ -196,9 +194,10 @@ struct ProxyTabView: TranslatingView {
                         Text(ssids).lineLimit(1).truncationMode(.middle)
                     }
                     .font(.app(size: T.FontSize.caption))
-                    .foregroundStyle(self.configMenuSSIDBadgeTint(for: context))
+                    .foregroundStyle(context.isCurrentSSIDBound ? self.nativePositive : T.detailLabel)
                     .frame(maxWidth: 110, alignment: .trailing)
                     .fixedSize(horizontal: true, vertical: false)
+                    .padding(.trailing, reserveRefresh ? T.listActionSize + T.space4 : 0)
                     .help(context.ssidBadgeHelpText ?? ssids)
                 }
             },
@@ -257,71 +256,79 @@ struct ProxyTabView: TranslatingView {
         let localContexts = contexts.filter { !$0.isRemote }
         let remoteContexts = contexts.filter(\.isRemote)
 
-        if !localContexts.isEmpty {
-            self.attachedMenuHeading(
-                self.tr("ui.quick.configs.local_section"),
-                symbol: "folder.fill",
-                count: localContexts.count)
-            ForEach(localContexts) { context in
-                self.configMenuItem(for: context, dismiss: dismiss)
+        if !contexts.isEmpty {
+            MenuSelectionList(selection: self.appViewModel.selectedConfigName) {
+                VStack(spacing: 0) {
+                    if !localContexts.isEmpty {
+                        self.menuSectionHeader(
+                            self.tr("ui.quick.configs.local_section"),
+                            symbol: "folder",
+                            count: String(localContexts.count))
+                        ForEach(localContexts) { context in
+                            self.configMenuItem(for: context, reserveRefresh: !remoteContexts.isEmpty, dismiss: dismiss)
+                        }
+                    }
+                    if !remoteContexts.isEmpty {
+                        self.menuSectionHeader(
+                            self.tr("ui.quick.configs.remote_section"),
+                            symbol: "icloud",
+                            count: String(remoteContexts.count))
+                            .padding(.top, localContexts.isEmpty ? 0 : T.space4)
+                        ForEach(remoteContexts) { context in
+                            self.configMenuItem(for: context, dismiss: dismiss)
+                        }
+                    }
+                }
             }
+            AttachedPopoverMenuDivider()
         }
 
-        if !remoteContexts.isEmpty {
-            self.attachedMenuHeading(
-                self.tr("ui.quick.configs.remote_section"),
-                symbol: "icloud.fill",
-                count: remoteContexts.count)
-                .padding(.top, localContexts.isEmpty ? 0 : T.space4)
-            ForEach(remoteContexts) { context in
-                self.configMenuItem(for: context, dismiss: dismiss)
+        HStack(spacing: T.space8) {
+            self.menuTextAction(self.tr("ui.quick.import_file"), symbol: "square.and.arrow.down") {
+                dismiss()
+                Task { await self.appViewModel.importLocalConfigFile() }
+            }
+            .help(self.tr("ui.quick.import_local_config"))
+            self.menuTextAction(self.tr("ui.quick.import_url"), symbol: "link.badge.plus") {
+                dismiss()
+                Task { await self.appViewModel.importRemoteConfigFile() }
+            }
+            .help(self.tr("ui.quick.import_remote_config"))
+            Spacer(minLength: T.space4)
+            HStack(spacing: T.space4) {
+                self.compactTopIcon("folder", label: self.tr("ui.quick.show_in_finder")) {
+                    dismiss()
+                    self.appViewModel.showSelectedConfigInFinder()
+                }
+                self.compactTopIcon("arrow.clockwise", label: self.tr("ui.quick.reload_config_list")) {
+                    dismiss()
+                    self.appViewModel.reloadConfigFileList()
+                }
+                self.compactTopIcon("arrow.triangle.2.circlepath", label: self.tr("ui.quick.update_remote_configs")) {
+                    dismiss()
+                    await self.appViewModel.updateAllRemoteConfigFiles()
+                }
             }
         }
-        if !contexts.isEmpty { AttachedPopoverMenuDivider() }
-        AttachedPopoverMenuItem(
-            title: self.tr("ui.quick.reload_config_list"),
-            leadingSymbol: "arrow.clockwise")
-        {
-            dismiss()
-            self.appViewModel.reloadConfigFileList()
-        }
-        AttachedPopoverMenuItem(
-            title: self.tr("ui.quick.import_local_config"),
-            leadingSymbol: "square.and.arrow.down")
-        {
-            dismiss()
-            Task { await self.appViewModel.importLocalConfigFile() }
-        }
-        AttachedPopoverMenuItem(
-            title: self.tr("ui.quick.import_remote_config"),
-            leadingSymbol: "link.badge.plus")
-        {
-            dismiss()
-            Task { await self.appViewModel.importRemoteConfigFile() }
-        }
-        AttachedPopoverMenuItem(
-            title: self.tr("ui.quick.update_remote_configs"),
-            leadingSymbol: "arrow.triangle.2.circlepath")
-        {
-            dismiss()
-            Task { await self.appViewModel.updateAllRemoteConfigFiles() }
-        }
-        AttachedPopoverMenuItem(
-            title: self.tr("ui.quick.show_in_finder"),
-            leadingSymbol: "folder")
-        {
-            dismiss()
-            self.appViewModel.showSelectedConfigInFinder()
-        }
-        AttachedPopoverMenuDivider()
-        AttachedPopoverMenuItem(
-            title: self.appViewModel.ssidStrategyEnabled
-                ? self.tr("ui.quick.ssid.disable_auto_switch")
-                : self.tr("ui.quick.ssid.enable_auto_switch"),
-            subtitle: self.ssidStrategyMenuStatusText(),
-            leadingSymbol: "wifi")
-        {
-            self.appViewModel.ssidStrategyEnabled.toggle()
+        .padding(.horizontal, T.space4)
+
+        self.controlRow(self.tr("ui.quick.ssid.auto_switch"), symbol: "wifi") {
+            if self.appViewModel.ssidStrategyEnabled {
+                let status = self.ssidStrategyMenuStatusText()
+                Text(status)
+                    .font(.app(size: T.FontSize.caption))
+                    .foregroundStyle(self.nativeSecondaryLabel)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(status)
+            }
+            Toggle(self.tr("ui.quick.ssid.auto_switch"), isOn: self.$appViewModel.ssidStrategyEnabled)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .help(self.tr(self.appViewModel.ssidStrategyEnabled
+                        ? "ui.quick.ssid.disable_auto_switch"
+                        : "ui.quick.ssid.enable_auto_switch"))
         }
         .help(self.tr("ui.quick.ssid.usage_hint"))
     }
@@ -353,11 +360,7 @@ struct ProxyTabView: TranslatingView {
                     self.appViewModel.refreshRemoteConfigMenuStates()
                 },
                 label: { hovered in
-                    self.quickRowContent(
-                        title: self.tr("ui.quick.switch_config"),
-                        symbol: "doc.text",
-                        tint: self.nativeSecondaryLabel)
-                    {
+                    self.controlRow(self.tr("ui.quick.switch_config"), symbol: "doc.text") {
                         HStack(spacing: T.space2) {
                             Text(self.appViewModel.selectedConfigName)
                                 .font(.app(size: T.FontSize.callout))
@@ -380,11 +383,7 @@ struct ProxyTabView: TranslatingView {
 
             self.systemProxyQuickToggleRow
             self.tunModeQuickToggleRow
-            self.quickRowContent(
-                title: self.tr("ui.quick.copy_terminal"),
-                symbol: "terminal",
-                tint: self.nativeSecondaryLabel)
-            {
+            self.controlRow(self.tr("ui.quick.copy_terminal"), symbol: "terminal") {
                 HStack(spacing: T.space2) {
                     self.proxyCommandActionButton(
                         title: self.appViewModel.localProxyCommandHostDisplay(),
@@ -448,24 +447,6 @@ struct ProxyTabView: TranslatingView {
         }
         .buttonStyle(.plain)
         .help("\(helpTitle)\n\(helpDetail)")
-    }
-
-    func quickRowContent(
-        title: String,
-        symbol: String,
-        tint: Color,
-        @ViewBuilder trailing: () -> some View) -> some View
-    {
-        HStack(spacing: T.space6) {
-            self.controlRowLabel(symbol: symbol, title: title, tint: tint)
-                .minimumScaleFactor(T.minimumScale)
-                .layoutPriority(1)
-            Spacer(minLength: 0)
-            trailing()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, T.space4)
-        .frame(height: T.controlRowHeight)
     }
 
     var systemProxyRowTitle: String {
@@ -545,11 +526,7 @@ struct ProxyTabView: TranslatingView {
     static let tunStackOptions = ["system", "gvisor", "mixed", "mips"]
 
     var tunModeQuickToggleRow: some View {
-        self.quickRowContent(
-            title: self.tr("ui.quick.tun_mode"),
-            symbol: "shield.lefthalf.filled",
-            tint: self.nativeSecondaryLabel)
-        {
+        self.controlRow(self.tr("ui.quick.tun_mode"), symbol: "shield.lefthalf.filled") {
             HStack(spacing: T.space8) {
                 HStack(spacing: T.space1) {
                     ForEach(Self.tunStackOptions, id: \.self) { option in
@@ -600,7 +577,7 @@ struct ProxyTabView: TranslatingView {
             .background {
                 if active {
                     RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
-                        .fill(self.colorScheme == .dark ? Color.white.opacity(0.16) : Color.white)
+                        .fill(T.segmentFill)
                         .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
                 } else if hovered {
                     RoundedRectangle(cornerRadius: T.cornerRadius).fill(self.nativeBadgeFill)

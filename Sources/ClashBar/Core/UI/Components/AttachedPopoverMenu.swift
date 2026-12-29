@@ -133,12 +133,9 @@ struct AttachedMenuSurface<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 0) {
-                self.content
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            self.content
         }
-        .scrollIndicators(.hidden)
         .padding(.horizontal, T.panelInset)
         .padding(.vertical, T.space6)
         .frame(
@@ -159,6 +156,27 @@ struct AttachedMenuSurface<Content: View>: View {
     }
 }
 
+struct MenuSelectionList<ID: Hashable, Content: View>: View {
+    let selection: ID?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                self.content
+            }
+            .scrollIndicators(.hidden)
+            .task {
+                // Center once after the panel has its screen-constrained height.
+                guard let selection else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                reader.scrollTo(selection, anchor: .center)
+            }
+        }
+    }
+}
+
 struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
     let title: String
     let subtitle: String?
@@ -166,7 +184,7 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
     let selected: Bool
     let status: Status
     let control: Control
-    let action: () -> Void
+    let action: (() -> Void)?
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
 
@@ -177,7 +195,7 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
         selected: Bool = false,
         @ViewBuilder status: () -> Status = { EmptyView() },
         @ViewBuilder control: () -> Control = { EmptyView() },
-        action: @escaping () -> Void)
+        action: (() -> Void)?)
     {
         self.title = title
         self.subtitle = subtitle
@@ -188,30 +206,35 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
         self.action = action
     }
 
+    private var canSelect: Bool {
+        self.isEnabled && self.action != nil
+    }
+
     var body: some View {
         HStack(spacing: T.space4) {
-            if self.isEnabled {
-                Button(action: self.action) { self.rowLabel }
+            if self.isEnabled, let action {
+                Button(action: action) { self.rowLabel }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(self.selected ? .isSelected : [])
             } else {
                 self.rowLabel.accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(self.selected ? .isSelected : [])
             }
             self.control.fixedSize()
         }
         .padding(.horizontal, T.space4)
         .background(
-            self.nativeRowFill(active: self.selected, hovered: self.isHovered && self.isEnabled),
+            self.nativeRowFill(active: self.selected, hovered: self.isHovered && self.canSelect),
             in: .rect(cornerRadius: T.cornerRadius))
         .onHover { self.isHovered = $0 }
     }
 
     private var rowLabel: some View {
         HStack(spacing: T.space6) {
-            Image(systemName: self.selected ? "checkmark.circle.fill" : self.leadingSymbol ?? "checkmark")
-                .font(.app(size: self.selected ? T.FontSize.body : T.FontSize.callout, weight: .medium))
+            Image(systemName: self.selected ? "checkmark" : self.leadingSymbol ?? "checkmark")
+                .font(.app(size: T.FontSize.callout, weight: self.selected ? .bold : .medium))
                 .symbolRenderingMode(.monochrome)
-                .foregroundStyle(self.selected ? self.nativeAccent : self.nativeSecondaryLabel)
+                .foregroundStyle(self.selected ? self.nativeAccent : T.categoryColor)
                 .opacity(self.selected || self.leadingSymbol != nil ? 1 : 0)
                 .frame(width: T.rowIconWidth)
                 .accessibilityHidden(true)
@@ -219,7 +242,7 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
             VStack(alignment: .leading, spacing: T.space2) {
                 Text(self.title)
                     .font(.app(size: T.FontSize.body, weight: self.selected ? .semibold : .regular))
-                    .foregroundStyle(self.isEnabled ? self.nativePrimaryLabel : self.nativeSecondaryLabel)
+                    .foregroundStyle(self.selected || self.canSelect ? self.nativePrimaryLabel : T.detailLabel)
                     .minimumScaleFactor(T.FontSize.callout / T.FontSize.body)
                 if let subtitle {
                     Text(subtitle)
@@ -234,24 +257,8 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
 
             self.status.layoutPriority(1)
         }
-        .padding(.vertical, self.subtitle == nil ? 0 : T.space4)
-        .frame(minHeight: T.proxyGroupRowHeight)
+        .frame(height: self.subtitle == nil ? T.proxyGroupRowHeight : T.menuDetailRowHeight)
         .contentShape(Rectangle())
-    }
-}
-
-extension View {
-    func attachedMenuHeading(_ title: String, symbol: String, count: Int) -> some View {
-        self.menuSectionHeader(title, symbol: symbol, tint: self.nativeAccent) {
-            self.attachedMenuCount(count)
-        }
-    }
-
-    func attachedMenuCount(_ count: Int) -> some View {
-        Text("\(count)")
-            .font(.app(size: T.FontSize.callout, weight: .medium))
-            .foregroundStyle(self.nativeSecondaryLabel)
-            .fixedSize()
     }
 }
 
@@ -324,7 +331,6 @@ private struct SideAttachedPopoverHost<Content: View>: NSViewRepresentable {
 
         private weak var anchorView: NSView?
         private weak var hostWindow: NSWindow?
-        private var panelTrackingArea: NSTrackingArea?
         private var panelHovering = false
         private var localMouseMonitor: Any?
         private var closeWorkItem: DispatchWorkItem?
@@ -364,13 +370,17 @@ private struct SideAttachedPopoverHost<Content: View>: NSViewRepresentable {
             self.panel.contentViewController = self.hostingController
             self.panel.acceptsMouseMovedEvents = true
 
-            self.installTrackingAreaIfNeeded()
+            // The visible rect tracks panel resizing without replacing the area on each refresh.
+            self.hostingController.view.addTrackingArea(NSTrackingArea(
+                rect: .zero,
+                options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
+                owner: self,
+                userInfo: nil))
         }
 
         func sync(anchorView: NSView) {
             self.anchorView = anchorView
             self.hostWindow = anchorView.window
-            self.installTrackingAreaIfNeeded()
 
             let shouldShow = self.popoverRequested.wrappedValue && !self.suppressAutoOpen.wrappedValue
             if shouldShow {
@@ -547,17 +557,6 @@ private struct SideAttachedPopoverHost<Content: View>: NSViewRepresentable {
             }
 
             return (triggerRect, panelRect, bridgeRect)
-        }
-
-        private func installTrackingAreaIfNeeded() {
-            let view = self.hostingController.view
-            if let panelTrackingArea {
-                view.removeTrackingArea(panelTrackingArea)
-            }
-            let options: NSTrackingArea.Options = [.activeAlways, .mouseEnteredAndExited, .inVisibleRect]
-            let tracking = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
-            view.addTrackingArea(tracking)
-            panelTrackingArea = tracking
         }
 
         @objc(mouseEntered:)

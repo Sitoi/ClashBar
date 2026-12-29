@@ -20,6 +20,7 @@ let package = Package(
             name: "ClashBar",
             dependencies: ["ProxyHelperShared"],
             path: "Sources/ClashBar",
+            exclude: ["Resources/bin"],
             resources: [
                 .process("Resources"),
             ]),

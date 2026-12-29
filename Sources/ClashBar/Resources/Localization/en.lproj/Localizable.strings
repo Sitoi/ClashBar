@@ -82,6 +82,9 @@
 "ui.dashboard.invalid_response" = "Unexpected response. Check the Mihomo API address and whether a login page is intercepting requests.";
 "ui.dashboard.unavailable" = "Cannot reach the remote API. Check the address and network. Retrying automatically.";
 "ui.machine.local" = "Local";
+"ui.machine.manage_short" = "Manage";
+"ui.machine.actions" = "Actions for %@";
+"ui.machine.endpoint" = "Host & port";
 "ui.machine.manage" = "Manage Remote Machines";
 "ui.machine.add" = "Add Machine";
 "ui.machine.edit" = "Edit Machine";
@@ -112,7 +115,13 @@
 "ui.section.core_settings" = "Core Settings";
 "ui.section.core_settings_remote" = "Core Settings (Remote)";
 
+"ui.nodes.protocol" = "Protocol";
+"ui.nodes.latency" = "Latency";
+"ui.nodes.latency_ms" = "Delay ms";
 "ui.quick.switch_config" = "Switch Config";
+"ui.quick.import_file" = "Import File";
+"ui.quick.import_url" = "Add URL";
+"ui.quick.ssid.auto_switch" = "Wi-Fi Auto Switch";
 "ui.quick.system_proxy" = "System Proxy";
 "ui.quick.tun_mode" = "TUN Mode";
 "ui.quick.tun_stack_switch_hint" = "Double-click to switch TUN stack";

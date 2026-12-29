@@ -4,6 +4,7 @@ import SwiftUI
 private typealias T = MenuBarLayoutTokens
 
 struct TrafficSparklineView: View {
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     let upValues: [Int64]
     let downValues: [Int64]
     let capacity: Int
@@ -21,8 +22,12 @@ struct TrafficSparklineView: View {
                 grid.move(to: CGPoint(x: 0, y: y))
                 grid.addLine(to: CGPoint(x: endX, y: y))
             }
-            context.stroke(grid, with: .color(.primary.opacity(0.06)), lineWidth: T.stroke)
-            for (values, color) in [(self.downValues, T.downloadColor), (self.upValues, T.uploadColor)] {
+            context.stroke(grid, with: .color(T.primaryLabel.opacity(0.07)), lineWidth: T.stroke)
+            let uploadDash: [CGFloat] = self.differentiateWithoutColor ? [4, 3] : []
+            for (values, color, dash) in [
+                (self.downValues, T.downloadColor, []),
+                (self.upValues, T.uploadColor, uploadDash),
+            ] {
                 guard !values.isEmpty else { continue }
                 let start = endX - CGFloat(values.count - 1) * step
                 var line = Path()
@@ -46,10 +51,13 @@ struct TrafficSparklineView: View {
                 area.addLine(to: CGPoint(x: start, y: baseline))
                 area.closeSubpath()
                 context.fill(area, with: .linearGradient(
-                    Gradient(colors: [color.opacity(0.20), color.opacity(0.01)]),
+                    Gradient(colors: [color.opacity(0.16), color.opacity(0.01)]),
                     startPoint: .zero,
                     endPoint: CGPoint(x: 0, y: baseline)))
-                context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                context.stroke(
+                    line,
+                    with: .color(color),
+                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: dash))
                 let dot = CGRect(x: last.x - 2.5, y: last.y - 2.5, width: 5, height: 5)
                 context.fill(
                     Path(ellipseIn: dot.insetBy(dx: -1, dy: -1)),
@@ -106,10 +114,10 @@ struct TrafficOverviewView: TranslatingView {
             Image(systemName: symbol).frame(width: T.rowIconWidth)
             Text(title)
             Spacer(minLength: 0)
-            Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(.primary)
+            Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(self.nativePrimaryLabel)
         }
         .font(.app(size: T.FontSize.callout, weight: .medium))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(self.nativeSecondaryLabel)
         .lineLimit(1)
         .minimumScaleFactor(T.minimumScale)
         .frame(maxWidth: .infinity)
@@ -131,16 +139,17 @@ struct TrafficOverviewView: TranslatingView {
                 Spacer(minLength: 0)
                 Text(ValueFormatter.bytesCompact(total))
                     .font(.app(size: T.FontSize.caption).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(self.nativeSecondaryLabel)
             }
             HStack(alignment: .firstTextBaseline, spacing: T.space4) {
                 Text(speed.value)
                     .font(.system(size: 25, weight: .medium, design: .rounded).monospacedDigit())
                 Text(speed.unit)
                     .font(.app(size: T.FontSize.callout, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(self.nativeSecondaryLabel)
             }
         }
+        .foregroundStyle(self.nativePrimaryLabel)
         .frame(maxWidth: .infinity, alignment: .leading)
         .lineLimit(1)
         .minimumScaleFactor(T.minimumScale)

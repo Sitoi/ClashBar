@@ -5,6 +5,12 @@ struct SettingsLayout {
     static let portSpacing = MenuBarLayoutTokens.space2
     static let sectionSpacing = MenuBarLayoutTokens.sectionSpacing
 
+    static let coreToggles: [(setting: AppViewModel.EditableCoreSetting, titleKey: String, symbol: String)] = [
+        (.allowLan, "ui.settings.allow_lan", "network"),
+        (.ipv6, "ui.settings.ipv6", "globe"),
+        (.tcpConcurrent, "ui.settings.tcp_concurrent", "point.3.connected.trianglepath.dotted"),
+    ]
+
     let local: Bool
     let hasConfig: Bool
 
@@ -12,7 +18,7 @@ struct SettingsLayout {
     var contentHeight: CGFloat {
         let sections = self.hasConfig ? 4 : 1
         let preferences = 6 + (self.local ? 2 : 0)
-        let coreSettings = self.hasConfig ? AppViewModel.EditableCoreSetting.allCases.count : 0
+        let coreSettings = self.hasConfig ? Self.coreToggles.count + 1 : 0 // Includes the log level picker.
         let ports = self.hasConfig ? ProxyPortKey.allCases.count : 0
         let maintenance = self.hasConfig ? 2 : 0
         return CGFloat(sections) * MenuBarLayoutTokens.sectionHeaderHeight

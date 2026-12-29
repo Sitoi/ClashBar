@@ -56,7 +56,7 @@ extension MenuBarRootView {
             .background {
                 if selected {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(self.colorScheme == .dark ? Color.white.opacity(0.16) : Color.white)
+                        .fill(T.segmentFill)
                         .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
                         .matchedGeometryEffect(id: "mode", in: self.segmentedSelectionNamespace)
                 } else if self.hoveredMode == mode {

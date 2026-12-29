@@ -132,6 +132,8 @@ make build WITH_CORE=1     # 打包内置 mihomo
 make dist WITH_CORE=1      # app + dmg
 ```
 
+SwiftPM 不再复制 `Sources/ClashBar/Resources/bin`。离线打包可将对应架构的内核放在该目录下并命名为 `mihomo`，然后运行 `make build WITH_CORE=1 DOWNLOAD_MIHOMO=0`。预处理只写入 `dist/preprocess`，应用内仅保留一份 `Contents/Resources/bin/mihomo.gz`。
+
 ## 🙌 社区
 
 - 🌐 文档：<https://clashbar.sitoi.workers.dev>

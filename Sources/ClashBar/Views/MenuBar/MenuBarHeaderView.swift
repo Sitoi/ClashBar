@@ -92,7 +92,6 @@ struct MenuBarHeaderView: TranslatingView {
                             {
                                 self.appViewModel.requestRemoteCoreAction(action)
                             }
-                            .help(self.tr(action.titleKey))
                             .disabled(!self.appViewModel.canPerformRemoteCoreAction)
                         }
                     }
@@ -218,45 +217,50 @@ struct MenuBarHeaderView: TranslatingView {
             }
         }
 
-        if !self.remoteMachineStore.machines.isEmpty {
-            self.attachedMenuHeading(
-                self.tr("ui.machine.remote_label"),
-                symbol: "network",
-                count: self.remoteMachineStore.machines.count)
-                .padding(.top, self.appViewModel.isRemoteOnly ? 0 : T.space4)
-        }
-
-        ForEach(self.remoteMachineStore.machines) { machine in
-            let status = self.remoteMachineStore.statusFor(machine.id)
-            let isSelected = self.remoteMachineStore.activeTargetID == machine.id
-            AttachedPopoverMenuItem(
-                title: machine.name,
-                subtitle: machine.displayAddress,
-                leadingSymbol: "server.rack",
-                selected: isSelected,
-                status: { self.machineStatusLabel(status) },
-                action: {
-                    dismiss()
-                    guard !isSelected else { return }
-                    self.isSwitchingMachine = true
-                    Task { @MainActor in
-                        await self.appViewModel.switchToMachineTarget(.remote(machine))
-                        self.isSwitchingMachine = false
-                    }
-                })
-                .disabled(!status.isConnected && !isSelected)
-        }
-
-        if !self.appViewModel.isRemoteOnly || !self.remoteMachineStore.machines.isEmpty {
-            AttachedPopoverMenuDivider()
-        }
-        AttachedPopoverMenuItem(
-            title: self.tr("ui.machine.manage"),
-            leadingSymbol: "slider.horizontal.3")
+        self.menuSectionHeader(
+            self.tr("ui.machine.remote_label"),
+            symbol: "network",
+            count: String(self.remoteMachineStore.machines.count))
         {
-            dismiss()
-            self.showRemoteMachineManager = true
+            self.menuTextAction(self.tr("ui.machine.manage_short"), symbol: "slider.horizontal.3") {
+                dismiss()
+                self.showRemoteMachineManager = true
+            }
+            .accessibilityLabel(self.tr("ui.machine.manage"))
+            .help(self.tr("ui.machine.manage"))
         }
+        .padding(.top, self.appViewModel.isRemoteOnly ? 0 : T.space4)
+
+        if !self.remoteMachineStore.machines.isEmpty {
+            MenuSelectionList(selection: self.remoteMachineStore.activeTargetID) {
+                VStack(spacing: 0) {
+                    ForEach(self.remoteMachineStore.machines) { machine in
+                        self.machineMenuItem(machine, dismiss: dismiss)
+                    }
+                }
+            }
+        }
+    }
+
+    private func machineMenuItem(_ machine: RemoteMachine, dismiss: @escaping () -> Void) -> some View {
+        let status = self.remoteMachineStore.statusFor(machine.id)
+        let isSelected = self.remoteMachineStore.activeTargetID == machine.id
+        return AttachedPopoverMenuItem(
+            title: machine.name,
+            subtitle: machine.displayAddress,
+            leadingSymbol: "server.rack",
+            selected: isSelected,
+            status: { self.machineStatusLabel(status) },
+            action: {
+                dismiss()
+                guard !isSelected else { return }
+                self.isSwitchingMachine = true
+                Task { @MainActor in
+                    await self.appViewModel.switchToMachineTarget(.remote(machine))
+                    self.isSwitchingMachine = false
+                }
+            })
+            .disabled(!status.isConnected && !isSelected)
     }
 
     var headerConnectionDisplayText: String {
@@ -286,7 +290,7 @@ struct MenuBarHeaderView: TranslatingView {
             }
             Text(self.tr(key))
                 .font(.app(size: T.FontSize.caption, weight: .medium))
-                .foregroundStyle(self.nativeSecondaryLabel)
+                .foregroundStyle(self.statusColor)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)

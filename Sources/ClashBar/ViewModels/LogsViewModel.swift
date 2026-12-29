@@ -1,5 +1,30 @@
+import Combine
 import Foundation
-import SwiftUI
+
+enum LogLevelFilter: String, CaseIterable {
+    case info = "INFO"
+    case warning = "WARNING"
+    case error = "ERROR"
+
+    init(level: String) {
+        let lower = level.trimmed.lowercased()
+        if lower.contains("err") {
+            self = .error
+        } else if lower.contains("warn") {
+            self = .warning
+        } else {
+            self = .info
+        }
+    }
+
+    var titleKey: String {
+        switch self {
+        case .info: "ui.log_filter.info"
+        case .warning: "ui.log_filter.warning"
+        case .error: "ui.log_filter.error"
+        }
+    }
+}
 
 @MainActor
 final class LogsViewModel: ObservableObject {
@@ -18,12 +43,7 @@ final class LogsViewModel: ObservableObject {
         self.toggleSelection(level, selection: &self.selectedLevels)
     }
 
-    func updateVisibleLogs(
-        from logs: [AppErrorLogEntry],
-        searchTextContent: @escaping (AppErrorLogEntry) -> String,
-        normalizedLevel: @escaping (String) -> String,
-        levelFilter: @escaping (String) -> LogLevelFilter)
-    {
+    func updateVisibleLogs(from logs: [AppErrorLogEntry], sourceLabel: (AppLogSource) -> String) {
         let source = logs.prefix(120)
         let trimmedKeyword = self.searchText.trimmed
         let isShowingAllSources = self.selectedSources.isEmpty
@@ -33,13 +53,14 @@ final class LogsViewModel: ObservableObject {
             Array(source)
         } else {
             source.filter { log in
-                guard isShowingAllSources || self.selectedSources.contains(log.source),
-                      trimmedKeyword.isEmpty || searchTextContent(log).localizedStandardContains(trimmedKeyword)
-                else {
-                    return false
-                }
-                return isShowingAllLevels || self.selectedLevels
-                    .contains(levelFilter(normalizedLevel(log.level)))
+                guard isShowingAllSources || self.selectedSources.contains(log.source) else { return false }
+                if isShowingAllLevels, trimmedKeyword.isEmpty { return true }
+                let level = LogLevelFilter(level: log.level)
+                guard isShowingAllLevels || self.selectedLevels.contains(level) else { return false }
+                guard !trimmedKeyword.isEmpty else { return true }
+                let time = ValueFormatter.dateTime(log.timestamp)
+                let text = "\(sourceLabel(log.source)) \(level.rawValue) \(time) \(log.message)"
+                return text.localizedStandardContains(trimmedKeyword)
             }
         }
 

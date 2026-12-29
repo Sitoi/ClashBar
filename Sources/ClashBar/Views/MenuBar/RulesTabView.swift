@@ -130,7 +130,6 @@ struct RulesTabView: TranslatingView {
             self.viewModel.groupByPolicy.toggle()
             self.storedGroupByPolicy = self.viewModel.groupByPolicy
         }
-        .help(self.tr("ui.rules.group.toggle"))
     }
 
     func flatRulesList(visibleRules: [RuleItem], providerLookup: [String: ProviderDetail]) -> some View {
@@ -210,7 +209,7 @@ struct RulesTabView: TranslatingView {
 
     func rulesStatChip(title: String, value: Int) -> some View {
         let format = IntegerFormatStyle<Int>.number.notation(.compactName)
-            .precision(.significantDigits(1...3)).locale(Locale(identifier: self.language.localeIdentifier))
+            .precision(.significantDigits(1...3)).locale(self.language.locale)
         return HStack(spacing: T.space4) {
             Text(title)
                 .font(.app(size: T.FontSize.caption, weight: .semibold))
@@ -236,7 +235,6 @@ struct RulesTabView: TranslatingView {
         {
             await self.appViewModel.refreshRuleProviders()
         }
-        .help(self.tr("ui.action.refresh"))
         .opacity(self.proxyStore.isRuleProvidersRefreshing ? 0.6 : 1)
     }
 
@@ -252,14 +250,13 @@ struct RulesTabView: TranslatingView {
         let targetText = rule.payload.trimmedNonEmpty
             ?? self.tr(fallback ? "ui.rules.remaining_traffic" : "ui.common.na")
         let policyText = rule.proxy.trimmedNonEmpty ?? self.tr("ui.common.na")
-        let iconSpec = self.ruleTypeIcon(for: typeText)
         let badge = self.rulePolicyBadge(for: policyText)
         let stats = self.ruleStats(payload: rule.payload ?? "", providerLookup: providerLookup)
 
         return HStack(spacing: 0) {
-            Image(systemName: iconSpec.symbol)
+            Image(systemName: self.ruleTypeIcon(for: typeText))
                 .font(.app(size: T.FontSize.body, weight: .medium))
-                .foregroundStyle(iconSpec.color)
+                .foregroundStyle(T.categoryColor)
                 .frame(width: T.rowIconWidth)
                 .padding(.trailing, T.space6)
 
@@ -319,12 +316,12 @@ struct RulesTabView: TranslatingView {
             current: self.hoveredRuleKey, target: rowKey, isHovering: $0) }
     }
 
-    func ruleTypeIcon(for type: String) -> (symbol: String, color: Color) {
+    private func ruleTypeIcon(for type: String) -> String {
         switch RulesTypeFilter.category(for: type) {
-        case .ip: ("globe.americas.fill", T.downloadColor)
-        case .domain: ("network", T.accent)
-        case .ruleSet: ("list.bullet.rectangle.fill", T.uploadColor)
-        case .all, .other: ("circle.grid.2x2.fill", self.nativeSecondaryLabel)
+        case .ip: "globe.americas.fill"
+        case .domain: "network"
+        case .ruleSet: "list.bullet.rectangle.fill"
+        case .all, .other: "circle.grid.2x2.fill"
         }
     }
 
@@ -333,11 +330,11 @@ struct RulesTabView: TranslatingView {
         if lower.contains("fishy") {
             return (
                 symbol: "exclamationmark.triangle.fill",
-                color: nativeAccent.opacity(T.Opacity.solid))
+                color: nativeWarning)
         }
         return (
             symbol: nil,
-            color: nativeSecondaryLabel)
+            color: T.detailLabel)
     }
 
     func ruleStats(

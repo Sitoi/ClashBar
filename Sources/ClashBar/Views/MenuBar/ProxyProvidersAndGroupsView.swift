@@ -125,7 +125,7 @@ extension ProxyTabView {
                         .frame(minWidth: 64, alignment: .leading)
                     if let usedRatio {
                         ProgressView(value: usedRatio)
-                            .progressViewStyle(QuotaProgressStyle(tint: quotaWarning ?? self.nativeAccent))
+                            .progressViewStyle(QuotaProgressStyle(tint: quotaWarning ?? T.categoryColor))
                             .accessibilityLabel(name)
                             .layoutPriority(-1)
                     } else {
@@ -214,11 +214,6 @@ extension ProxyTabView {
                     {
                         sortGroupNodesByLatency.toggle()
                     }
-                    .help(
-                        tr(
-                            sortGroupNodesByLatency
-                                ? "ui.action.sort_nodes_default"
-                                : "ui.action.sort_nodes_by_latency"))
 
                     self.compactTopIcon(
                         showLatencyHistory ? "chart.bar.xaxis" : "chart.bar",
@@ -231,11 +226,6 @@ extension ProxyTabView {
                     {
                         showLatencyHistory.toggle()
                     }
-                    .help(
-                        tr(
-                            showLatencyHistory
-                                ? "ui.action.hide_latency_history"
-                                : "ui.action.show_latency_history"))
 
                     self.compactTopIcon(
                         hideHiddenProxyGroups ? "eye.slash" : "eye",
@@ -243,16 +233,11 @@ extension ProxyTabView {
                             hideHiddenProxyGroups
                                 ? "ui.action.show_hidden_proxy_groups"
                                 : "ui.action.hide_hidden_proxy_groups"),
-                        toneOverride: nativeIndigo,
+                        toneOverride: nativeAccent,
                         selected: !hideHiddenProxyGroups)
                     {
                         hideHiddenProxyGroups.toggle()
                     }
-                    .help(
-                        tr(
-                            hideHiddenProxyGroups
-                                ? "ui.action.show_hidden_proxy_groups"
-                                : "ui.action.hide_hidden_proxy_groups"))
 
                     self.compactTopIcon(
                         "gauge",
@@ -261,7 +246,6 @@ extension ProxyTabView {
                     {
                         await appViewModel.refreshAllGroupLatencies(includeHiddenGroups: !hideHiddenProxyGroups)
                     }
-                    .help(tr("ui.action.test_latency"))
                 }
             }
 
@@ -293,7 +277,7 @@ extension ProxyTabView {
 
                 Text(currentNode)
                     .font(.app(size: T.FontSize.callout))
-                    .foregroundStyle(nativeSecondaryLabel)
+                    .foregroundStyle(T.detailLabel)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .allowsTightening(true)
@@ -353,14 +337,19 @@ extension ProxyTabView {
         FrozenPopoverNodesList(
             nodes: self.sortGroupNodesByLatency ? self.sortedGroupNodes(group) : self.defaultGroupNodes(group),
             types: proxyStore.proxyNodeTypes,
+            selection: group.now,
             emptyText: tr("ui.common.na"))
         { count in
             let label = Self.groupLabelParts(group)
-            self.menuSectionHeader(label.title, count: nil) {
+            self.menuSectionHeader(label.title, count: String(count)) {
                 self.proxyGroupLeadingIcon(label.icon, emoji: label.emoji)
             } trailing: {
                 HStack(spacing: T.space4) {
-                    self.attachedMenuCount(count)
+                    if !self.proxyStore.proxyNodeTypes.isEmpty {
+                        Text(self.tr("ui.nodes.protocol"))
+                    }
+                    Text(self.tr(self.showLatencyHistory ? "ui.nodes.latency_ms" : "ui.nodes.latency"))
+                        .frame(width: NodeMenuSnapshot.delayWidth, alignment: .trailing)
                     self.providerActionButton(
                         .healthcheck,
                         isLoading: proxyStore.groupLatencyLoading.contains(group.name))
@@ -368,7 +357,11 @@ extension ProxyTabView {
                         await appViewModel.refreshGroupLatency(group)
                     }
                 }
+                .font(.app(size: T.FontSize.caption, weight: .medium))
+                .foregroundStyle(self.nativeSecondaryLabel)
+                .fixedSize()
             }
+            .help(group.name)
         } row: { node in
             AttachedPopoverMenuItem(
                 title: node,
@@ -391,11 +384,11 @@ extension ProxyTabView {
 
     private func nodeStatus(group: String, node: String) -> some View {
         let samples = appViewModel.delaySamples(group: group, node: node)
-        return HStack(spacing: T.space8) {
+        return HStack(spacing: T.space4) {
             if let type = proxyStore.proxyNodeTypes[node].trimmedNonEmpty {
                 Text(type)
                     .font(.app(size: T.FontSize.caption))
-                    .foregroundStyle(self.nativeSecondaryLabel)
+                    .foregroundStyle(T.categoryColor)
                     .lineLimit(1)
                     .minimumScaleFactor(T.minimumScale)
                     .help(type)
@@ -410,10 +403,15 @@ extension ProxyTabView {
         let value = samples.last
         let text = self.appViewModel.delayText(value)
         let label = if let value, value > 0, self.showLatencyHistory { String(value) } else { text }
+        let tone = switch value {
+        case nil: self.nativeSecondaryLabel
+        case 0: self.nativeCritical
+        default: self.nativePrimaryLabel
+        }
         return HStack(spacing: T.space4) {
             Text(label)
                 .font(.app(size: T.FontSize.caption, weight: .medium))
-                .foregroundStyle(value == nil ? self.nativeSecondaryLabel : self.nativePrimaryLabel)
+                .foregroundStyle(tone)
                 .lineLimit(1)
                 .allowsTightening(true)
                 .minimumScaleFactor(T.minimumScale)
@@ -502,7 +500,7 @@ private final class NodeMenuSnapshot: ObservableObject {
                 let typeWidth = typeWidths[type] ??
                     ceil((type as NSString).size(withAttributes: [.font: typeFont]).width)
                 typeWidths[type] = typeWidth
-                width += T.space8 + min(typeWidth, Self.typeLimit)
+                width += T.space4 + min(typeWidth, Self.typeLimit)
             }
             widest = max(widest, width)
         }
@@ -513,6 +511,7 @@ private final class NodeMenuSnapshot: ObservableObject {
 
 struct FrozenPopoverNodesList<Header: View, Row: View>: View {
     @StateObject private var snapshot: NodeMenuSnapshot
+    let selection: String?
     let emptyText: String
     @ViewBuilder let header: (Int) -> Header
     @ViewBuilder let row: (String) -> Row
@@ -520,11 +519,13 @@ struct FrozenPopoverNodesList<Header: View, Row: View>: View {
     init(
         nodes: @autoclosure @escaping () -> [String],
         types: [String: String],
+        selection: String? = nil,
         emptyText: String,
         @ViewBuilder header: @escaping (Int) -> Header,
         @ViewBuilder row: @escaping (String) -> Row)
     {
         self._snapshot = StateObject(wrappedValue: NodeMenuSnapshot(nodes: nodes(), types: types))
+        self.selection = selection
         self.emptyText = emptyText
         self.header = header
         self.row = row
@@ -540,13 +541,15 @@ struct FrozenPopoverNodesList<Header: View, Row: View>: View {
                 .padding(.leading, T.space4 + T.rowTextOffset)
                 .frame(height: T.proxyGroupRowHeight)
         } else {
-            LazyVStack(spacing: 0) {
-                ForEach(self.snapshot.nodes, id: \.self) { node in
-                    self.row(node)
+            MenuSelectionList(selection: self.selection) {
+                LazyVStack(spacing: 0) {
+                    ForEach(self.snapshot.nodes, id: \.self) { node in
+                        self.row(node)
+                    }
                 }
+                .frame(idealWidth: self.snapshot.rowWidth)
+                .frame(height: CGFloat(self.snapshot.nodes.count) * T.proxyGroupRowHeight)
             }
-            .frame(idealWidth: self.snapshot.rowWidth)
-            .frame(height: CGFloat(self.snapshot.nodes.count) * T.proxyGroupRowHeight)
         }
     }
 }
