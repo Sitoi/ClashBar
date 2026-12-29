@@ -122,7 +122,6 @@ struct MenuBarRootView: TranslatingView {
                 radius: T.Shadow.standard.radius,
                 x: T.Shadow.standard.x,
                 y: T.Shadow.standard.y)
-            .overlay(self.panelTint)
     }
 
     private var dashboardSetup: some View {

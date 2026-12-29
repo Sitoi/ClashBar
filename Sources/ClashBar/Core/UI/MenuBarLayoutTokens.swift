@@ -11,47 +11,18 @@ enum MenuBarLayoutTokens {
     static let space6: CGFloat = 6
     static let space8: CGFloat = 8
 
-    static let panelTop = adaptive(light: 0xEDF4FF, dark: 0x233147, contrast: .clear)
-    static let panelBase = adaptive(light: 0xFFFFFF, dark: 0x161C25, contrast: .clear)
-    static let segmentFill = adaptive(
-        light: 0xFFFFFF,
-        dark: 0x444F60,
-        contrast: .unemphasizedSelectedContentBackgroundColor)
-    static let primaryLabel = adaptive(light: 0x1C2736, dark: 0xE6EBF3, contrast: .labelColor)
-    static let detailLabel = adaptive(light: 0x394A60, dark: 0xC2CCDA, contrast: .labelColor)
-    static let secondaryLabel = adaptive(light: 0x526073, dark: 0xAAB6C7, contrast: .labelColor)
-    static let categoryColor = adaptive(light: 0x4B6585, dark: 0x9BB5D5, contrast: .labelColor)
+    static let segmentFill = Color(nsColor: .controlColor)
+    static let primaryLabel = Color(nsColor: .labelColor)
+    static let detailLabel = Color(nsColor: .controlTextColor)
+    static let secondaryLabel = Color(nsColor: .secondaryLabelColor)
+    static let categoryColor = secondaryLabel
+    static let accent = Color.accentColor
 
-    static let accent = Color(nsColor: NSColor(name: nil) { appearance in
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let color = NSColor.controlAccentColor
-        return color.blended(withFraction: dark ? 0.42 : 0.32, of: dark ? .white : .black) ?? color
-    })
-
-    static let downloadColor = adaptive(light: 0x2C62AF, dark: 0x80B6F8)
-    static let uploadColor = adaptive(light: 0x0B746E, dark: 0x63C5BB)
-    static let positiveColor = adaptive(light: 0x1C7151, dark: 0x71C6A0)
-    static let warningColor = adaptive(light: 0x90530A, dark: 0xEAB46E)
-    static let criticalColor = adaptive(light: 0xAF3746, dark: 0xF68E94)
-
-    private static func adaptive(light: UInt32, dark: UInt32, contrast: NSColor? = nil) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let match = appearance.bestMatch(from: [
-                .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
-            ])
-            let isDark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
-            let rgb = isDark ? dark : light
-            let color = NSColor(
-                srgbRed: CGFloat(rgb >> 16) / 255,
-                green: CGFloat((rgb >> 8) & 0xFF) / 255,
-                blue: CGFloat(rgb & 0xFF) / 255,
-                alpha: 1)
-            guard match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua else {
-                return color
-            }
-            return contrast ?? color.blended(withFraction: 0.3, of: isDark ? .white : .black) ?? color
-        })
-    }
+    static let downloadColor = Color(nsColor: .systemBlue)
+    static let uploadColor = Color(nsColor: .systemTeal)
+    static let positiveColor = Color(nsColor: .systemGreen)
+    static let warningColor = Color(nsColor: .systemOrange)
+    static let criticalColor = Color(nsColor: .systemRed)
 
     static let stroke: CGFloat = 0.65
 

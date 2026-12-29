@@ -290,7 +290,7 @@ struct MenuBarHeaderView: TranslatingView {
             }
             Text(self.tr(key))
                 .font(.app(size: T.FontSize.caption, weight: .medium))
-                .foregroundStyle(self.statusColor)
+                .foregroundStyle(self.nativePrimaryLabel)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)

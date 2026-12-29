@@ -2035,9 +2035,17 @@ struct DashboardTests {
 
     @Test func `panel text keeps contrast across macOS appearances`() throws {
         typealias T = MenuBarLayoutTokens
-        let labels = [
-            T.primaryLabel, T.detailLabel, T.secondaryLabel, T.categoryColor,
-            T.positiveColor, T.warningColor, T.criticalColor,
+        let systemRoles: [(Color, NSColor)] = [
+            (T.primaryLabel, .labelColor),
+            (T.detailLabel, .controlTextColor),
+            (T.secondaryLabel, .secondaryLabelColor),
+            (T.categoryColor, .secondaryLabelColor),
+            (T.segmentFill, .controlColor),
+            (T.positiveColor, .systemGreen),
+            (T.warningColor, .systemOrange),
+            (T.criticalColor, .systemRed),
+            (T.downloadColor, .systemBlue),
+            (T.uploadColor, .systemTeal),
         ]
         func linear(_ value: CGFloat) -> CGFloat {
             value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
@@ -2058,8 +2066,15 @@ struct DashboardTests {
                     Issue.record("Cannot resolve the window background")
                     return
                 }
+                for (token, systemColor) in systemRoles {
+                    let actual = NSColor(token).usingColorSpace(.sRGB)
+                    let expected = systemColor.usingColorSpace(.sRGB)
+                    #expect(actual != nil && actual == expected, "\(name.rawValue) · \(systemColor)")
+                }
+
+                // Primary content and status text use labels. Indicators follow the system palette.
                 let background = luminance(window)
-                for label in labels {
+                for label in [T.primaryLabel, T.detailLabel] {
                     guard let ink = NSColor(label).usingColorSpace(.sRGB) else {
                         Issue.record("Cannot resolve \(label)")
                         continue

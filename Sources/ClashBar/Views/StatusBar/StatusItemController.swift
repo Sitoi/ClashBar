@@ -78,10 +78,6 @@ private struct StatusItemBannerRootView: View {
         .background {
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
-                .overlay {
-                    Capsule(style: .continuous)
-                        .fill(self.panelTint)
-                }
         }
         .overlay {
             Capsule(style: .continuous)
@@ -127,10 +123,10 @@ private struct StatusItemBannerRootView: View {
     private var leadingBadge: some View {
         if let brandImage = BrandIcon.image ?? BrandIcon.runImage {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(self.logoBackground)
+                .fill(self.nativeBadgeFill)
                 .overlay {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(self.iconBorder, lineWidth: 0.8)
+                        .stroke(self.nativeControlBorder, lineWidth: 0.8)
                 }
                 .overlay {
                     Image(nsImage: brandImage)
@@ -142,10 +138,10 @@ private struct StatusItemBannerRootView: View {
                 .frame(width: 34, height: 34)
         } else {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(self.logoBackground)
+                .fill(self.nativeBadgeFill)
                 .overlay {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(self.iconBorder, lineWidth: 0.8)
+                        .stroke(self.nativeControlBorder, lineWidth: 0.8)
                 }
                 .overlay {
                     Image(systemName: self.banner.symbolName)
@@ -169,24 +165,6 @@ private struct StatusItemBannerRootView: View {
                 .foregroundStyle(self.nativePositive.opacity(T.Opacity.solid))
         }
         .frame(width: 26, height: 26)
-    }
-
-    private var panelTint: Color {
-        self.nativeAccent.opacity(self.isDarkAppearance ? 0.04 : 0.025)
-    }
-
-    private var logoBackground: some ShapeStyle {
-        LinearGradient(
-            colors: [
-                self.nativeInfo.opacity(self.isDarkAppearance ? 0.24 : 0.16),
-                self.nativeAccent.opacity(self.isDarkAppearance ? 0.16 : 0.1),
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing)
-    }
-
-    private var iconBorder: Color {
-        self.nativeInfo.opacity(self.isDarkAppearance ? 0.22 : 0.16)
     }
 
     private var iconForeground: Color {

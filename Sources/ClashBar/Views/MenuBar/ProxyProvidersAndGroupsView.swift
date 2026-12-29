@@ -107,7 +107,7 @@ extension ProxyTabView {
             if hasSubscription {
                 HStack(spacing: T.space8) {
                     Text(expireText)
-                        .foregroundStyle(expiresSoon ? nativeWarning : nativeSecondaryLabel)
+                        .foregroundStyle(expiresSoon ? nativePrimaryLabel : nativeSecondaryLabel)
                         .frame(minWidth: 64, alignment: .leading)
                     if let usedRatio {
                         ProgressView(value: usedRatio)
@@ -122,7 +122,7 @@ extension ProxyTabView {
                             "\(ValueFormatter.bytesCompactNoSpace(upload + download)) / " +
                             "\(ValueFormatter.bytesCompactNoSpace(total))"
                         Text(quotaText)
-                            .foregroundStyle(quotaWarning ?? nativeSecondaryLabel)
+                            .foregroundStyle(quotaWarning == nil ? nativeSecondaryLabel : nativePrimaryLabel)
                             .frame(minWidth: 104, alignment: .trailing)
                             .help(quotaText)
                     }
@@ -513,11 +513,7 @@ extension TranslatingView {
         let value = samples.last
         let text = self.appViewModel.delayText(value)
         let label = if let value, value > 0, showHistory { String(value) } else { text }
-        let tone = switch value {
-        case nil: self.nativeSecondaryLabel
-        case 0: self.nativeCritical
-        default: self.nativePrimaryLabel
-        }
+        let tone = value == nil ? self.nativeSecondaryLabel : self.nativePrimaryLabel
         return HStack(spacing: T.space4) {
             Text(label)
                 .font(.app(size: T.FontSize.caption, weight: .medium))

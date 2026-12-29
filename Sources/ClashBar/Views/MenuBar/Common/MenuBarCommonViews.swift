@@ -63,10 +63,9 @@ extension TranslatingView {
             .overlay(alignment: .trailing) {
                 VStack(alignment: .trailing, spacing: T.space2) {
                     HStack(spacing: T.space4) {
-                        Circle().frame(width: T.space6, height: T.space6)
-                        Text(title)
+                        Circle().fill(self.machineStatusTint(status)).frame(width: T.space6, height: T.space6)
+                        Text(title).foregroundStyle(self.nativePrimaryLabel)
                     }
-                    .foregroundStyle(self.machineStatusTint(status))
                     if case let .connected(version) = status, !version.isEmpty {
                         Text(version.first?.isNumber == true ? "v\(version)" : version)
                             .fontWeight(.regular)
@@ -124,19 +123,6 @@ extension View {
         }
     }
 
-    var isDarkAppearance: Bool {
-        // swiftlint:disable:next implicit_return
-        NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-    }
-
-    var panelTint: some View {
-        LinearGradient(
-            colors: [T.panelTop.opacity(0.62), T.panelBase.opacity(0.52)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing)
-            .allowsHitTesting(false)
-    }
-
     var nativeAccent: Color {
         T.accent
     }
@@ -166,7 +152,7 @@ extension View {
     }
 
     var nativeBadgeFill: Color {
-        T.primaryLabel.opacity(0.065)
+        Color(nsColor: .quaternaryLabelColor)
     }
 
     var nativeSelectedMenuText: Color {
@@ -182,7 +168,7 @@ extension View {
     }
 
     var nativeTertiaryLabel: Color {
-        T.secondaryLabel.opacity(0.68)
+        Color(nsColor: .tertiaryLabelColor)
     }
 
     var nativeSeparator: Color {

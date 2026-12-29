@@ -285,7 +285,7 @@ struct RulesTabView: TranslatingView {
                     Text(policyText)
                         .help(policyText)
                         .font(.app(size: T.FontSize.callout, weight: .medium))
-                        .foregroundStyle(badge.color)
+                        .foregroundStyle(T.detailLabel)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }

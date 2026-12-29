@@ -69,7 +69,6 @@ struct RemoteMachineManagerView: TranslatingView {
         }
         .padding(T.panelInset)
         .frame(width: T.panelWidth)
-        .background(self.panelTint)
         .background(AppMaterialSurface(cornerRadius: 0, fallbackStyle: .material(.regularMaterial), stroke: .clear))
         .animation(self.reduceMotion ? nil : .easeOut(duration: T.AnimationDuration.quick), value: self.editorMode)
         .onAppear {
@@ -275,6 +274,7 @@ private struct RemoteMachineEditorView: TranslatingView {
 
             HStack(alignment: .firstTextBaseline, spacing: T.space6) {
                 Image(systemName: hint != nil ? "exclamationmark.triangle.fill" : "link")
+                    .foregroundStyle(hint != nil ? self.nativeWarning : T.categoryColor)
                     .frame(width: T.rowIconWidth)
                 Text(preview)
                     .textSelection(.enabled)
@@ -283,7 +283,7 @@ private struct RemoteMachineEditorView: TranslatingView {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .font(.app(size: T.FontSize.caption))
-            .foregroundStyle(hint != nil ? self.nativeWarning : T.detailLabel)
+            .foregroundStyle(T.detailLabel)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: T.controlRowHeight)
             .help(preview)

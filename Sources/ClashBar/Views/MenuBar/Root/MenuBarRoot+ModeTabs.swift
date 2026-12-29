@@ -12,11 +12,14 @@ extension MenuBarRootView {
             }
             self.topTabs
             if self.appViewModel.isRemoteTarget, let error = self.appViewModel.dashboardError {
-                Label(error, systemImage: "wifi.exclamationmark")
-                    .font(.app(size: T.FontSize.caption, weight: .medium))
-                    .foregroundStyle(self.nativeWarning)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .menuRowPadding(vertical: T.space4)
+                Label {
+                    Text(error).foregroundStyle(self.nativePrimaryLabel)
+                } icon: {
+                    Image(systemName: "wifi.exclamationmark").foregroundStyle(self.nativeWarning)
+                }
+                .font(.app(size: T.FontSize.caption, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+                .menuRowPadding(vertical: T.space4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -57,7 +60,7 @@ extension MenuBarRootView {
                 if selected {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(T.segmentFill)
-                        .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
+                        .shadow(color: self.nativeShadow.opacity(0.12), radius: 1.5, y: 1)
                         .matchedGeometryEffect(id: "mode", in: self.segmentedSelectionNamespace)
                 } else if self.hoveredMode == mode {
                     RoundedRectangle(cornerRadius: 8, style: .continuous).fill(self.nativeBadgeFill)

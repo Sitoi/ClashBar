@@ -132,7 +132,7 @@ struct LogsTabView: TranslatingView {
                 HStack(spacing: T.space4) {
                     Text(self.logSourceLabel(log.source))
                         .font(.app(size: T.FontSize.caption, weight: .semibold))
-                        .foregroundStyle(level == .info ? nativeSecondaryLabel : tone)
+                        .foregroundStyle(level == .info ? nativeSecondaryLabel : nativePrimaryLabel)
 
                     if let protocolTag = parsed.protocolTag {
                         self.logMetadataSeparator

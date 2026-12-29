@@ -149,9 +149,6 @@ struct AttachedMenuSurface<Content: View>: View {
                 fallbackStyle: .material(.regularMaterial),
                 stroke: self.nativeSeparator.opacity(0.46),
                 lineWidth: T.stroke)
-                .overlay {
-                    self.panelTint.clipShape(RoundedRectangle(cornerRadius: T.panelCornerRadius, style: .continuous))
-                }
         }
     }
 }

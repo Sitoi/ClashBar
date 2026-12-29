@@ -156,7 +156,7 @@ struct ExitIPSection: TranslatingView {
         case .unsupported:
             Text(self.tr("ui.exit.unsupported")).foregroundStyle(self.nativeSecondaryLabel)
         case .failed:
-            Text(self.tr("ui.exit.failed")).foregroundStyle(self.nativeWarning)
+            Text(self.tr("ui.exit.failed")).foregroundStyle(self.nativePrimaryLabel)
         case nil:
             Text("—").foregroundStyle(self.nativeSecondaryLabel)
         }
@@ -199,7 +199,7 @@ struct ExitIPSection: TranslatingView {
                     .foregroundStyle(self.nativeSecondaryLabel)
             }
             if !valid {
-                Text(self.tr("ui.exit.invalid")).foregroundStyle(self.nativeWarning)
+                Text(self.tr("ui.exit.invalid")).foregroundStyle(self.nativePrimaryLabel)
             }
             Label(self.tr("ui.exit.privacy"), systemImage: "hand.raised")
                 .font(.callout).foregroundStyle(self.nativeSecondaryLabel)

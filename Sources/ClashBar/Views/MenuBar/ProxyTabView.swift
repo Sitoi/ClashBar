@@ -191,10 +191,11 @@ struct ProxyTabView: TranslatingView {
                 if let ssids = context.ssidBadgeText {
                     HStack(spacing: T.space4) {
                         Image(systemName: "wifi")
+                            .foregroundStyle(context.isCurrentSSIDBound ? self.nativePositive : T.categoryColor)
                         Text(ssids).lineLimit(1).truncationMode(.middle)
                     }
                     .font(.app(size: T.FontSize.caption))
-                    .foregroundStyle(context.isCurrentSSIDBound ? self.nativePositive : T.detailLabel)
+                    .foregroundStyle(T.detailLabel)
                     .frame(maxWidth: 110, alignment: .trailing)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(.trailing, reserveRefresh ? T.listActionSize + T.space4 : 0)
@@ -418,9 +419,7 @@ struct ProxyTabView: TranslatingView {
         action: @escaping () -> Void) -> some View
     {
         let copied = self.copiedProxyCommandTarget == target
-        let foreground = copied
-            ? self.nativePositive.opacity(T.Opacity.solid)
-            : self.nativeSecondaryLabel
+        let foreground = copied ? self.nativePrimaryLabel : self.nativeSecondaryLabel
         let iconForeground = copied
             ? self.nativePositive.opacity(T.Opacity.solid)
             : self.nativeTertiaryLabel
@@ -579,7 +578,7 @@ struct ProxyTabView: TranslatingView {
                 if active {
                     RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
                         .fill(T.segmentFill)
-                        .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+                        .shadow(color: self.nativeShadow.opacity(0.12), radius: 1, y: 1)
                 } else if hovered {
                     RoundedRectangle(cornerRadius: T.cornerRadius).fill(self.nativeBadgeFill)
                 }
