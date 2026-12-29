@@ -3,6 +3,8 @@ import Foundation
 
 @MainActor
 final class ProxyStore: ObservableObject {
+    @Published var selectionRevision = 0
+
     var proxyGroups: [ProxyGroup] = [] {
         willSet { self.publishChangeIfNeeded(current: self.proxyGroups, next: newValue) }
     }

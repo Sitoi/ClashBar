@@ -83,6 +83,9 @@ extension AppViewModel {
             }
             attempted = revision
             try await self.launch(file, revision: revision, overlay: overlay, trigger: trigger)
+            if trigger == .configSwitch, !Task.isCancelled {
+                self.proxyStore.selectionRevision += 1
+            }
         } catch {
             guard !error.isRequestCancellation, !Task.isCancelled else { return }
             let reason = self.coreErrorMessage(error)

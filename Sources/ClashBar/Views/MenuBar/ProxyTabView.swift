@@ -340,6 +340,7 @@ struct ProxyTabView: TranslatingView {
                 self.tunModeQuickToggleRow
             } else {
                 self.proxyQuickRows
+                ExitIPSection()
             }
             if !self.proxyStore.proxyProvidersDetail.isEmpty {
                 proxyProvidersSection

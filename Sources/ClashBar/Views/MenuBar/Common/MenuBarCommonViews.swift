@@ -20,6 +20,24 @@ struct SeparatedForEach<Element: Identifiable, RowContent: View>: View {
 }
 
 extension TranslatingView {
+    func sectionDisclosure(isCollapsed: Binding<Bool>, reduceMotion: Bool) -> some View {
+        let label = self.tr(isCollapsed.wrappedValue ? "ui.action.expand" : "ui.action.collapse")
+        return Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: T.AnimationDuration.quick)) {
+                isCollapsed.wrappedValue.toggle()
+            }
+        } label: {
+            Image(systemName: isCollapsed.wrappedValue ? "chevron.right" : "chevron.down")
+                .font(.app(size: T.FontSize.caption, weight: .semibold))
+                .foregroundStyle(self.nativeSecondaryLabel)
+                .frame(width: T.listActionSize, height: T.listActionSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+
     func machineStatusLabel(_ status: MachineConnectionStatus) -> some View {
         let title: String
         let detail: String

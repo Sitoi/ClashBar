@@ -130,10 +130,16 @@ extension AppViewModel {
     }
 
     func switchProxy(group: String, target: String) async {
+        let previous = self.proxyGroups.first { $0.name == group }?.now
         let switched = await runNoResponseAction(tr("log.action_name.switch_proxy", group, target)) {
             try await self.clientOrThrow().requestNoResponse(.switchProxy(name: group, target: target))
         }
-        if switched { await self.refreshProxyGroups() }
+        guard switched else { return }
+        let client = self.apiClient
+        await self.refreshProxyGroups()
+        if !self.showsDashboard, !Task.isCancelled, client === self.apiClient, previous != target {
+            self.proxyStore.selectionRevision += 1
+        }
     }
 
     func refreshGroupLatency(_ group: ProxyGroup) async {

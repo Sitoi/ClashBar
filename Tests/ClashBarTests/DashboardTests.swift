@@ -966,6 +966,74 @@ struct DashboardTests {
         }
     }
 
+    @Test func `ExitIP revision tracks committed config switches only`() async throws {
+        try await self.withStubModel { model in
+            let folder = try #require(model.ensureConfigDirectoryAvailable())
+            for name in ["A.yaml", "B.yaml"] {
+                try Data(self.workingYAML.utf8).write(to: folder.appendingPathComponent(name))
+            }
+            model.reloadConfigFileList()
+            await model.selectConfigFile(named: "B.yaml")
+            #expect(model.selectedConfigName == "B.yaml")
+            #expect(model.proxyStore.selectionRevision == 1)
+            await model.selectConfigFile(named: "B.yaml")
+            #expect(model.proxyStore.selectionRevision == 1)
+        }
+    }
+
+    @Test func `ExitIP refresh coalesces switches and waits for expansion`() async throws {
+        try await self.withStubModel { model in
+            let calls = OSAllocatedUnfairLock(initialState: [URL]())
+            model.isPanelPresented = true
+            model.isTunEnabled = true
+            model.currentMode = .rule
+            model.defaults.set(true, forKey: "clashbar.exit_ip.collapsed")
+            let root = ExitIPSection { url in
+                calls.withLock { $0.append(url) }
+                return .init(result: .unsupported, milliseconds: 32)
+            }
+            .environmentObject(model)
+            .environmentObject(model.proxyStore)
+            .defaultAppStorage(model.defaults)
+            let panel = NSPanel(
+                contentRect: CGRect(x: 0, y: 0, width: 372, height: 140),
+                styleMask: [.borderless], backing: .buffered, defer: false)
+            let view = NSHostingView(rootView: root)
+            panel.contentView = view
+            defer { panel.contentView = nil }
+            view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(60))
+            let collapsed = view.fittingSize.height
+            await model.switchProxy(group: "Auto", target: "B")
+            #expect(model.proxyStore.selectionRevision == 1)
+            try await Task.sleep(for: .milliseconds(550))
+            #expect(calls.withLock { $0.isEmpty })
+            model.defaults.set(false, forKey: "clashbar.exit_ip.collapsed")
+            try await Task.sleep(for: .milliseconds(650))
+            #expect(view.fittingSize.height == collapsed + 4 * MenuBarLayoutTokens.compactRowHeight)
+            let expected = try #require(ExitIPService.targets(ExitIPService.defaults))
+            #expect(Set(calls.withLock { $0 }) == Set(expected))
+            calls.withLock { $0.removeAll() }
+            for _ in 0..<3 {
+                model.proxyStore.selectionRevision += 1
+                try await Task.sleep(for: .milliseconds(75))
+            }
+            try await Task.sleep(for: .milliseconds(600))
+            #expect(calls.withLock { $0.count } == expected.count)
+            model.proxyStore.selectionRevision += 1
+            try await Task.sleep(for: .milliseconds(75))
+            model.currentMode = .direct
+            try await Task.sleep(for: .milliseconds(75))
+            model.currentMode = .rule
+            try await Task.sleep(for: .milliseconds(550))
+            #expect(calls.withLock { $0.count } == expected.count)
+            model.isTunEnabled = false
+            model.proxyStore.selectionRevision += 1
+            try await Task.sleep(for: .milliseconds(550))
+            #expect(calls.withLock { $0.count } == expected.count)
+        }
+    }
+
     @Test func `a failed switch restores the last working core and selection`() async throws {
         let core = ManagedTestCore()
         core.stopImmediately()
@@ -988,6 +1056,7 @@ struct DashboardTests {
             #expect(model.controllerSecret == "local-test")
             #expect(model.defaults.string(forKey: model.selectedConfigKey) == "A.yaml")
             #expect(model.selectedConfigName == "A.yaml")
+            #expect(model.proxyStore.selectionRevision == 0)
             #expect(try Data(contentsOf: bad) == Data(wrongSecret.utf8))
             #expect(model.startupErrorMessage == nil)
         }
@@ -1443,6 +1512,7 @@ struct DashboardTests {
         try await self.withStubModel { model in
             DashboardStub.requests.withLock { $0.removeAll() }
             await model.switchProxy(group: "Login", target: "A")
+            #expect(model.proxyStore.selectionRevision == 0)
             #expect(model.errorLogs.first?.level == "error")
             #expect(DashboardStub.requests.withLock { $0 } == ["PUT /proxies/Login"])
         }

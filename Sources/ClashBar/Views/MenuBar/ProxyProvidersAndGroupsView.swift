@@ -29,21 +29,7 @@ extension ProxyTabView {
                 symbol: "externaldrive.fill",
                 count: "\(providerCount)")
             {
-                let label = tr(isProxyProvidersCollapsed ? "ui.action.expand" : "ui.action.collapse")
-                Button {
-                    withAnimation(self.reduceMotion ? nil : .easeInOut(duration: T.AnimationDuration.quick)) {
-                        isProxyProvidersCollapsed.toggle()
-                    }
-                } label: {
-                    Image(systemName: isProxyProvidersCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.app(size: T.FontSize.caption, weight: .semibold))
-                        .foregroundStyle(nativeSecondaryLabel)
-                        .frame(width: T.listActionSize, height: T.listActionSize)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(label)
-                .help(label)
+                self.sectionDisclosure(isCollapsed: self.$isProxyProvidersCollapsed, reduceMotion: self.reduceMotion)
             }
 
             if !isProxyProvidersCollapsed {
