@@ -272,7 +272,7 @@ extension ProxyTabView {
                     .help(currentNode)
 
                 HStack(spacing: T.space2) {
-                    self.delayBadge(delaySamples)
+                    self.delayBadge(delaySamples, showHistory: self.showLatencyHistory)
                     self.providerActionButton(
                         .healthcheck,
                         isLoading: proxyStore.groupLatencyLoading.contains(group.name))
@@ -381,40 +381,8 @@ extension ProxyTabView {
                     .frame(maxWidth: NodeMenuSnapshot.typeLimit, alignment: .trailing)
                     .fixedSize(horizontal: true, vertical: false)
             }
-            self.delayBadge(samples)
+            self.delayBadge(samples, showHistory: self.showLatencyHistory)
         }
-    }
-
-    private func delayBadge(_ samples: [Int]) -> some View {
-        let value = samples.last
-        let text = self.appViewModel.delayText(value)
-        let label = if let value, value > 0, self.showLatencyHistory { String(value) } else { text }
-        let tone = switch value {
-        case nil: self.nativeSecondaryLabel
-        case 0: self.nativeCritical
-        default: self.nativePrimaryLabel
-        }
-        return HStack(spacing: T.space4) {
-            Text(label)
-                .font(.app(size: T.FontSize.caption, weight: .medium))
-                .foregroundStyle(tone)
-                .lineLimit(1)
-                .allowsTightening(true)
-                .minimumScaleFactor(T.minimumScale)
-            if self.showLatencyHistory {
-                LatencySignalBars(samples: samples)
-                    .opacity(value == nil ? 0 : 1)
-            } else {
-                Circle()
-                    .fill(self.latencyColor(value))
-                    .frame(width: T.space6, height: T.space6)
-                    .opacity(value == nil ? 0 : 1)
-            }
-        }
-        .frame(width: NodeMenuSnapshot.delayWidth, alignment: .trailing)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(text)
-        .help(text)
     }
 
     private func proxyGroupLeadingIcon(_ iconURL: URL?, emoji: Character?) -> some View {
@@ -537,6 +505,41 @@ struct FrozenPopoverNodesList<Header: View, Row: View>: View {
                 .frame(height: CGFloat(self.snapshot.nodes.count) * T.proxyGroupRowHeight)
             }
         }
+    }
+}
+
+extension TranslatingView {
+    func delayBadge(_ samples: [Int], showHistory: Bool, hint: String? = nil) -> some View {
+        let value = samples.last
+        let text = self.appViewModel.delayText(value)
+        let label = if let value, value > 0, showHistory { String(value) } else { text }
+        let tone = switch value {
+        case nil: self.nativeSecondaryLabel
+        case 0: self.nativeCritical
+        default: self.nativePrimaryLabel
+        }
+        return HStack(spacing: T.space4) {
+            Text(label)
+                .font(.app(size: T.FontSize.caption, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(tone)
+                .lineLimit(1)
+                .allowsTightening(true)
+                .minimumScaleFactor(T.minimumScale)
+            if showHistory {
+                LatencySignalBars(samples: samples)
+                    .opacity(value == nil ? 0 : 1)
+            } else {
+                Circle()
+                    .fill(self.latencyColor(value))
+                    .frame(width: T.space6, height: T.space6)
+                    .opacity(value == nil ? 0 : 1)
+            }
+        }
+        .frame(width: NodeMenuSnapshot.delayWidth, alignment: .trailing)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
+        .help(hint.map { "\(text)\n\($0)" } ?? text)
     }
 }
 

@@ -136,7 +136,7 @@
 "ui.exit.invalid" = "请填写有效的域名或 HTTPS 地址，避免重复。";
 "ui.exit.direct" = "可能直连";
 "ui.exit.latency" = "HTTPS 请求发出至收到响应头的耗时，包含建立连接的时间";
-"ui.exit.privacy" = "面板打开且系统代理或 TUN 已开启时，切换节点或配置会自动刷新展开的网站列表，直连模式除外。直连的网站可能看到你的公网 IP。";
+"ui.exit.privacy" = "系统代理或 TUN 开启时，首次展开和切换节点、配置后会自动检测。直连模式仅手动检测。结果仅保留在本次会话中，直连网站可能看到你的公网 IP。";
 "ui.exit.unsupported" = "未返回 IP";
 "ui.exit.failed" = "检测失败";
 "ui.quick.copy_terminal" = "复制终端命令";

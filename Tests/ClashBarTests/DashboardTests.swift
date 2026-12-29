@@ -981,6 +981,69 @@ struct DashboardTests {
         }
     }
 
+    @Test func `ExitIP first visit and tab changes share one in-flight request per site`() async throws {
+        try await self.withStubModel { model in
+            let calls = OSAllocatedUnfairLock(initialState: [URL]())
+            let expected = try #require(ExitIPService.targets(ExitIPService.defaults))
+            model.isPanelPresented = true
+            model.isSystemProxyEnabled = true
+            model.currentMode = .rule
+            let panel = NSPanel(
+                contentRect: CGRect(x: 0, y: 0, width: 372, height: 140),
+                styleMask: [.borderless], backing: .buffered, defer: false)
+            defer { panel.contentView = nil }
+
+            @MainActor func openTab() {
+                let root = ExitIPSection(store: model.exitIPStore) { url in
+                    calls.withLock { $0.append(url) }
+                    try? await Task.sleep(for: .milliseconds(350))
+                    return .init(result: .unsupported, milliseconds: 42)
+                }
+                .environmentObject(model)
+                .environmentObject(model.proxyStore)
+                .defaultAppStorage(model.defaults)
+                panel.contentView = NSHostingView(rootView: root)
+                panel.contentView?.layoutSubtreeIfNeeded()
+            }
+
+            openTab()
+            for _ in 0..<60 {
+                if calls.withLock({ $0.count }) == expected.count { break }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            #expect(Set(calls.withLock { $0 }) == Set(expected))
+            panel.contentView = nil
+            openTab()
+            try await Task.sleep(for: .milliseconds(650))
+            #expect(model.exitIPStore.checks.values.allSatisfy { $0.samples == [42] && !$0.loading })
+            model.isPanelPresented = false
+            panel.contentView = nil
+            try await Task.sleep(for: .milliseconds(50))
+            model.isPanelPresented = true
+            openTab()
+            try await Task.sleep(for: .milliseconds(650))
+            #expect(calls.withLock { $0.count } == expected.count)
+            #expect(model.exitIPStore.checks.count == expected.count)
+            #expect(model.exitIPStore.checks.values.allSatisfy { $0.measurement?.result == .unsupported })
+
+            panel.contentView = nil
+            let sites = ExitIPService.defaults + ["offline.test"]
+            let updated = try #require(ExitIPService.targets(sites))
+            model.defaults.set(sites.joined(separator: "\n"), forKey: "clashbar.exit_ip.sites")
+            model.exitIPStore.updateSites(updated)
+            openTab()
+            try await Task.sleep(for: .milliseconds(550))
+            model.exitIPStore.cancelPending()
+            panel.contentView = nil
+            #expect(model.exitIPStore.checks.count == expected.count)
+            openTab()
+            try await Task.sleep(for: .milliseconds(1000))
+            #expect(calls.withLock { $0.filter { $0.host == "offline.test" }.count } == 2)
+            #expect(calls.withLock { $0.count } == expected.count + 2)
+            #expect(model.exitIPStore.checks.count == updated.count)
+        }
+    }
+
     @Test func `ExitIP refresh coalesces switches and waits for expansion`() async throws {
         try await self.withStubModel { model in
             let calls = OSAllocatedUnfairLock(initialState: [URL]())
@@ -988,7 +1051,7 @@ struct DashboardTests {
             model.isTunEnabled = true
             model.currentMode = .rule
             model.defaults.set(true, forKey: "clashbar.exit_ip.collapsed")
-            let root = ExitIPSection { url in
+            let root = ExitIPSection(store: model.exitIPStore) { url in
                 calls.withLock { $0.append(url) }
                 return .init(result: .unsupported, milliseconds: 32)
             }

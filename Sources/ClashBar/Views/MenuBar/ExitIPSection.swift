@@ -9,11 +9,11 @@ struct ExitIPSection: TranslatingView {
     @AppStorage("clashbar.exit_ip.sites") private var sites = ExitIPService.defaults.joined(separator: "\n")
     @AppStorage("clashbar.exit_ip.collapsed") private var collapsed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pendingRevision: Int?
+    @ObservedObject var store: ExitIPStore
+    var showLatencyHistory = false
     @State private var editing = false
     @State private var draft: [Site] = []
     @FocusState private var focusedSite: UUID?
-    @State private var checks: [URL: Check] = [:]
 
     var measure: @Sendable (URL) async -> ExitIPService.Measurement = { await ExitIPService.check($0) }
 
@@ -22,29 +22,9 @@ struct ExitIPSection: TranslatingView {
         var value: String
     }
 
-    private struct Check {
-        let id = UUID()
-        var measurement: ExitIPService.Measurement?
-    }
-
-    private struct Route: Equatable {
-        let mode: CoreMode
-        let config: String
-        let proxy: Bool
-        let endpoint: String?
-        let tun: Bool
-        let stack: String?
-        let running: Bool
-        let switching: Bool
-        let nodes: [String?]
-
-        var allowsAutomaticCheck: Bool {
-            self.running && !self.switching && self.mode != .direct && (self.proxy || self.tun)
-        }
-    }
-
-    private var route: Route {
-        Route(
+    private var route: ExitIPStore.Route {
+        ExitIPStore.Route(
+            revision: self.proxyStore.selectionRevision,
             mode: self.appViewModel.currentMode,
             config: self.appViewModel.selectedConfigName,
             proxy: self.appViewModel.isSystemProxyEnabled,
@@ -62,7 +42,7 @@ struct ExitIPSection: TranslatingView {
         let sites = self.sites.split(separator: "\n").map(String.init)
         let urls = ExitIPService.targets(sites) ?? []
         let ready = self.appViewModel.isPanelPresented && route.allowsAutomaticCheck
-        let refresh = ready && !self.collapsed && !self.editing ? self.pendingRevision : nil
+        let refresh = ready && !self.collapsed && !self.editing ? route : nil
         return VStack(spacing: 0) {
             self.header(sites: sites, urls: urls, route: route)
             if !self.collapsed {
@@ -72,40 +52,20 @@ struct ExitIPSection: TranslatingView {
             }
         }
         .sheet(isPresented: self.$editing) { self.editor }
-        .onChange(of: route) { route in
-            self.checks.removeAll()
-            if !route.allowsAutomaticCheck { self.pendingRevision = nil }
-        }
-        .onChange(of: self.proxyStore.selectionRevision) { revision in
-            self.checks.removeAll()
-            self.pendingRevision = ready ? revision : nil
-        }
-        .onChange(of: self.appViewModel.isPanelPresented) { presented in
-            if !presented {
-                self.pendingRevision = nil
-                self.checks.removeAll()
-            }
-        }
-        .onChange(of: self.collapsed) { collapsed in
-            if collapsed { self.checks = self.checks.filter { $0.value.measurement != nil } }
-        }
+        .onAppear { self.store.prepare(for: route) }
+        .onChange(of: route) { self.store.prepare(for: $0) }
+        .onChange(of: self.collapsed) { if $0 { self.store.cancelPending() } }
         .task(id: refresh) {
-            guard let refresh else { return }
+            guard let refresh, self.store.needsCheck(for: refresh.revision) else { return }
             try? await Task.sleep(for: .milliseconds(450))
-            guard !Task.isCancelled, refresh == self.pendingRevision,
-                  refresh == self.proxyStore.selectionRevision, self.route.allowsAutomaticCheck,
-                  self.appViewModel.isPanelPresented, !self.collapsed else { return }
-            self.checkAll(urls)
+            guard !Task.isCancelled, self.route == refresh, self.store.needsCheck(for: refresh.revision),
+                  self.appViewModel.isPanelPresented, !self.collapsed, !self.editing else { return }
+            let missing = urls.filter { self.store.checks[$0] == nil }
+            self.store.check(missing, route: refresh, measure: self.measure)
         }
     }
 
-    private func checkAll(_ urls: [URL]) {
-        self.pendingRevision = nil
-        self.collapsed = false
-        for url in urls { self.checks[url] = Check() }
-    }
-
-    private func header(sites: [String], urls: [URL], route: Route) -> some View {
+    private func header(sites: [String], urls: [URL], route: ExitIPStore.Route) -> some View {
         self.menuSectionHeader(self.tr("ui.exit.title"), symbol: "globe.asia.australia", count: String(urls.count)) {
             HStack(spacing: T.space2) {
                 if !route.proxy && !route.tun || route.mode == .direct {
@@ -127,10 +87,11 @@ struct ExitIPSection: TranslatingView {
                     symbol: "arrow.clockwise",
                     label: self.tr("ui.exit.all") + "\n" + self.tr("ui.exit.privacy"),
                     tint: self.nativeAccent,
-                    isLoading: self.checks.values.contains { $0.measurement == nil },
+                    isLoading: self.store.checks.values.contains { $0.loading },
                     size: T.listActionSize)
                 {
-                    self.checkAll(urls)
+                    self.collapsed = false
+                    self.store.check(urls, route: self.route, measure: self.measure)
                 }
                 .disabled(route.switching || urls.isEmpty)
                 self.sectionDisclosure(isCollapsed: self.$collapsed, reduceMotion: self.reduceMotion)
@@ -139,10 +100,10 @@ struct ExitIPSection: TranslatingView {
     }
 
     private func row(_ url: URL) -> some View {
-        let check = self.checks[url]
+        let check = self.store.checks[url]
         let measurement = check?.measurement
         let host = url.host ?? url.absoluteString
-        return HStack(spacing: T.space4) {
+        return HStack(spacing: T.space6) {
             Group {
                 if case let .address(address) = measurement?.result, let flag = address.flag {
                     Text(flag).accessibilityLabel(address.country ?? flag)
@@ -151,7 +112,6 @@ struct ExitIPSection: TranslatingView {
                 }
             }
             .frame(width: T.rowIconWidth)
-            .padding(.trailing, T.space2)
             Text(host)
                 .lineLimit(1).truncationMode(.middle)
                 .help(url.absoluteString)
@@ -159,40 +119,29 @@ struct ExitIPSection: TranslatingView {
             self.status(measurement?.result)
                 .font(.app(size: T.FontSize.caption, weight: .medium))
                 .foregroundStyle(self.nativeSecondaryLabel)
-            Group {
-                if let ms = measurement?.milliseconds {
-                    Text("\(ms) ms").foregroundStyle(self.latencyColor(ms))
-                } else {
-                    Text("—").foregroundStyle(self.nativeTertiaryLabel)
+            HStack(spacing: T.space2) {
+                self.delayBadge(
+                    check?.samples ?? [],
+                    showHistory: self.showLatencyHistory,
+                    hint: self.tr("ui.exit.latency"))
+                self.compactAsyncIconButton(
+                    symbol: "arrow.clockwise",
+                    label: host + "\n" + self.tr("ui.exit.privacy"),
+                    tint: self.nativeAccent,
+                    isLoading: check?.loading == true,
+                    size: T.compactRowHeight,
+                    fontSize: T.FontSize.caption)
+                {
+                    self.store.check([url], route: self.route, measure: self.measure)
                 }
+                .frame(width: T.listActionSize)
             }
-            .font(.app(size: T.FontSize.caption, weight: .medium))
-            .monospacedDigit()
-            .frame(width: T.listCountWidth, alignment: .trailing)
-            .help(self.tr("ui.exit.latency"))
-            self.compactAsyncIconButton(
-                symbol: "arrow.clockwise",
-                label: host + "\n" + self.tr("ui.exit.privacy"),
-                tint: self.nativeAccent,
-                isLoading: check != nil && measurement == nil,
-                size: T.compactRowHeight,
-                fontSize: T.FontSize.caption)
-            {
-                self.pendingRevision = nil
-                self.checks[url] = Check()
-            }
-            .frame(width: T.listActionSize)
+            .fixedSize(horizontal: true, vertical: false)
         }
         .font(.app(size: T.FontSize.callout, weight: .medium))
         .foregroundStyle(self.nativePrimaryLabel)
         .frame(height: T.compactRowHeight)
         .padding(.horizontal, T.space4)
-        .task(id: check?.id) {
-            guard let check, check.measurement == nil, !Task.isCancelled else { return }
-            let result = await self.measure(url)
-            guard !Task.isCancelled, self.checks[url]?.id == check.id else { return }
-            self.checks[url]?.measurement = result
-        }
     }
 
     @ViewBuilder
@@ -262,9 +211,11 @@ struct ExitIPSection: TranslatingView {
                 Button(self.tr("ui.action.cancel")) { self.editing = false }
                     .keyboardShortcut(.cancelAction)
                 Button(self.tr("ui.machine.save")) {
-                    self.pendingRevision = nil
-                    self.checks.removeAll()
-                    self.sites = sites.joined(separator: "\n")
+                    let updated = sites.joined(separator: "\n")
+                    if updated != self.sites, let urls = ExitIPService.targets(sites) {
+                        self.store.updateSites(urls)
+                        self.sites = updated
+                    }
                     self.editing = false
                 }
                 .keyboardShortcut(.defaultAction)

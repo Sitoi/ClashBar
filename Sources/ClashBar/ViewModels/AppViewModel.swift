@@ -89,6 +89,7 @@ final class AppViewModel: ObservableObject {
     }
 
     let proxyStore = ProxyStore()
+    let exitIPStore = ExitIPStore()
     var proxyGroups: [ProxyGroup] {
         get { self.proxyStore.proxyGroups }
         set { self.proxyStore.proxyGroups = newValue }

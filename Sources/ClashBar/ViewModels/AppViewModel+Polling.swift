@@ -322,6 +322,7 @@ extension AppViewModel {
     }
 
     private func releasePanelCachedData() {
+        self.exitIPStore.cancelPending()
         connectionsStore.connectionsCount = 0
         connectionsStore.connections.removeAll(keepingCapacity: false)
 

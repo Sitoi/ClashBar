@@ -134,7 +134,7 @@
 "ui.exit.invalid" = "Enter valid, unique domains or HTTPS URLs.";
 "ui.exit.direct" = "May connect directly";
 "ui.exit.latency" = "HTTPS time to response headers, including connection setup";
-"ui.exit.privacy" = "With the panel open and proxy or TUN enabled, switching nodes or profiles refreshes expanded sites automatically, except in Direct mode. Sites may see your public IP on a direct route.";
+"ui.exit.privacy" = "With proxy or TUN on, sites are checked on first expansion and after node or profile changes. Direct mode requires manual checks. Results stay in memory. Sites may see your public IP on direct routes.";
 "ui.exit.unsupported" = "No IP returned";
 "ui.exit.failed" = "Check failed";
 "ui.quick.copy_terminal" = "Copy Terminal Command";
