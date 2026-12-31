@@ -8,6 +8,14 @@ DMG_SUFFIX="${DMG_SUFFIX:-}"
 VOLUME_NAME="${DMG_VOLUME_NAME:-${APP_NAME}}"
 
 APP_PATH="$ROOT/dist/${APP_NAME}.app"
+if [ -z "$DMG_SUFFIX" ] && [ -f "$APP_PATH/Contents/MacOS/ClashBar" ] &&
+  lipo -verify_arch arm64 "$APP_PATH/Contents/MacOS/ClashBar" &&
+  lipo -verify_arch x86_64 "$APP_PATH/Contents/MacOS/ClashBar"; then
+  DMG_SUFFIX=universal
+  if [ "$(plutil -extract ClashBarBundlesMihomoCore raw "$APP_PATH/Contents/Info.plist")" = false ]; then
+    DMG_SUFFIX=universal-no-core
+  fi
+fi
 if [ -n "$DMG_SUFFIX" ]; then
   DMG_NAME="${APP_NAME}-${APP_VERSION}-${DMG_SUFFIX}.dmg"
 else
@@ -37,7 +45,7 @@ hdiutil create \
   -volname "$VOLUME_NAME" \
   -srcfolder "$STAGING_DIR" \
   -ov \
-  -format UDZO \
+  -format ULMO \
   "$DMG_PATH"
 
 ( cd "$ROOT/dist" && shasum -a 256 "$DMG_NAME" > "${DMG_NAME}.sha256" )

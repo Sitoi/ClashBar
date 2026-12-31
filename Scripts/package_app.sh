@@ -10,6 +10,9 @@ TARGET_ARCH="${TARGET_ARCH:-}"
 RELEASE_OPTIMIZE_FOR_SIZE="${RELEASE_OPTIMIZE_FOR_SIZE:-1}"
 STRIP_BINARIES="${STRIP_BINARIES:-1}"
 PREPROCESS_DIR="${PREPROCESS_DIR:-$ROOT/dist/preprocess}"
+if [ "$TARGET_ARCH" = universal ]; then
+  PREPROCESS_DIR="$PREPROCESS_DIR/universal"
+fi
 PREPROCESSED_ICON_PATH="${PREPROCESSED_ICON_PATH:-$PREPROCESS_DIR/${APP_NAME}.icns}"
 PREPROCESSED_MIHOMO_PATH="${PREPROCESSED_MIHOMO_PATH:-$PREPROCESS_DIR/mihomo}"
 REQUIRE_MIHOMO_BINARY="${REQUIRE_MIHOMO_BINARY:-1}"
@@ -24,8 +27,18 @@ cd "$ROOT"
 BUILD_ARGS=(-c release)
 if [ "$RELEASE_OPTIMIZE_FOR_SIZE" = "1" ]; then
   BUILD_ARGS+=(-Xswiftc -Osize)
+  # Share repeated code across source files and shorten nested SwiftUI type references.
+  # Swift frontend options vary between Xcode releases. Keep -Osize as the fallback.
+  frontend_options="$(swiftc -frontend -help-hidden)"
+  for option in -enable-single-module-llvm-emission -enable-experimental-opaque-type-erasure; do
+    if grep -Eq "^[[:space:]]+$option([[:space:]]|$)" <<< "$frontend_options"; then
+      BUILD_ARGS+=(-Xswiftc -Xfrontend -Xswiftc "$option")
+    fi
+  done
 fi
-if [ -n "$TARGET_ARCH" ]; then
+if [ "$TARGET_ARCH" = universal ]; then
+  BUILD_ARGS+=(--arch arm64 --arch x86_64)
+elif [ -n "$TARGET_ARCH" ]; then
   BUILD_ARGS+=(--arch "$TARGET_ARCH")
 fi
 swift build "${BUILD_ARGS[@]}"
@@ -121,6 +134,15 @@ if [ "$BUNDLE_MIHOMO_BINARY" = "1" ]; then
   fi
 fi
 
+if [ "$TARGET_ARCH" = universal ]; then
+  for binary in "$BIN" "$HELPER_BIN" "$MIHOMO_SOURCE_PATH"; do
+    [ -n "$binary" ] || continue
+    for arch in arm64 x86_64; do
+      lipo -verify_arch "$arch" "$binary" || { echo "Missing $arch in $binary" >&2; exit 1; }
+    done
+  done
+fi
+
 rm -rf "$APP"
 mkdir -p \
   "$APP/Contents/MacOS" \
@@ -193,4 +215,5 @@ if command -v codesign >/dev/null 2>&1; then
 fi
 
 echo "Built app: $APP"
-du -sh "$APP"
+app_bytes="$(find "$APP" -type f -exec stat -f%z {} + | awk '{sum += $1} END {printf "%.0f", sum}')"
+echo "Packaged app size: $(format_bytes "$app_bytes") ($app_bytes bytes)"

@@ -10,6 +10,9 @@ DOWNLOAD_MIHOMO="${DOWNLOAD_MIHOMO:-1}"
 REUSE_LOCAL_MIHOMO="${REUSE_LOCAL_MIHOMO:-1}"
 PREPARE_MIHOMO_BINARY="${PREPARE_MIHOMO_BINARY:-1}"
 PREPROCESS_DIR="${PREPROCESS_DIR:-$ROOT/dist/preprocess}"
+if [ "$TARGET_ARCH" = universal ]; then
+  PREPROCESS_DIR="$PREPROCESS_DIR/universal"
+fi
 
 MIHOMO_RESOURCE_PATH="$ROOT/Sources/ClashBar/Resources/bin/mihomo"
 PREPROCESSED_MIHOMO_PATH="$PREPROCESS_DIR/mihomo"
@@ -35,6 +38,7 @@ resolve_target_arch() {
   case "$requested" in
     x86_64 | amd64) echo "x86_64" ;;
     arm64 | aarch64) echo "arm64" ;;
+    universal) echo "universal" ;;
     *)
       echo "Unsupported architecture for mihomo asset selection: $requested" >&2
       exit 1
@@ -76,6 +80,7 @@ resolve_mihomo_version() {
 
 download_mihomo_binary() {
   local arch="$1"
+  local output="$2"
   local base_url="https://github.com/${MIHOMO_REPO}/releases/download/${MIHOMO_VERSION}"
   local archive_path=""
   local extracted_path=""
@@ -83,7 +88,6 @@ download_mihomo_binary() {
   local candidate=""
   local candidate_url=""
 
-  MIHOMO_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${APP_NAME}.mihomo.XXXXXX")"
   archive_path="$MIHOMO_TMP_DIR/mihomo.gz"
   extracted_path="$MIHOMO_TMP_DIR/mihomo"
 
@@ -104,10 +108,18 @@ download_mihomo_binary() {
   fi
 
   gunzip -c "$archive_path" > "$extracted_path"
-  install -m 755 "$extracted_path" "$PREPROCESSED_MIHOMO_PATH"
+  lipo -verify_arch "$arch" "$extracted_path"
+  install -m 755 "$extracted_path" "$output"
 
   echo "Prepared mihomo asset: $asset_name"
-  echo "Prepared mihomo path: $PREPROCESSED_MIHOMO_PATH"
+}
+
+supports_arch() {
+  if [ "$1" = universal ]; then
+    lipo -verify_arch arm64 "$2" && lipo -verify_arch x86_64 "$2"
+  else
+    lipo -verify_arch "$1" "$2"
+  fi
 }
 
 prepare_mihomo() {
@@ -115,12 +127,12 @@ prepare_mihomo() {
   arch="$(resolve_target_arch)"
 
   if [ "$REUSE_LOCAL_MIHOMO" = "1" ] && [ -f "$MIHOMO_RESOURCE_PATH" ] &&
-    lipo -verify_arch "$arch" "$MIHOMO_RESOURCE_PATH" 2>/dev/null; then
+    supports_arch "$arch" "$MIHOMO_RESOURCE_PATH" 2>/dev/null; then
     install -m 755 "$MIHOMO_RESOURCE_PATH" "$PREPROCESSED_MIHOMO_PATH"
     echo "Prepared mihomo from local resource: $MIHOMO_RESOURCE_PATH"
     echo "Prepared mihomo path: $PREPROCESSED_MIHOMO_PATH"
   elif [ "$REUSE_LOCAL_MIHOMO" = "1" ] && [ -z "$MIHOMO_VERSION" ] &&
-    [ -f "$PREPROCESSED_MIHOMO_PATH" ] && lipo -verify_arch "$arch" "$PREPROCESSED_MIHOMO_PATH" 2>/dev/null; then
+    [ -f "$PREPROCESSED_MIHOMO_PATH" ] && supports_arch "$arch" "$PREPROCESSED_MIHOMO_PATH" 2>/dev/null; then
     echo "Reusing prepared mihomo for $arch"
   else
     if [ "$DOWNLOAD_MIHOMO" != "1" ]; then
@@ -130,10 +142,18 @@ prepare_mihomo() {
     fi
 
     resolve_mihomo_version
-    download_mihomo_binary "$arch"
+    MIHOMO_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/${APP_NAME}.mihomo.XXXXXX")"
+    if [ "$arch" = universal ]; then
+      download_mihomo_binary arm64 "$MIHOMO_TMP_DIR/arm64"
+      download_mihomo_binary x86_64 "$MIHOMO_TMP_DIR/x86_64"
+      lipo -create "$MIHOMO_TMP_DIR/arm64" "$MIHOMO_TMP_DIR/x86_64" -output "$MIHOMO_TMP_DIR/universal"
+      install -m 755 "$MIHOMO_TMP_DIR/universal" "$PREPROCESSED_MIHOMO_PATH"
+    else
+      download_mihomo_binary "$arch" "$PREPROCESSED_MIHOMO_PATH"
+    fi
   fi
 
-  if ! lipo -verify_arch "$arch" "$PREPROCESSED_MIHOMO_PATH"; then
+  if ! supports_arch "$arch" "$PREPROCESSED_MIHOMO_PATH"; then
     echo "Prepared mihomo does not support $arch: $PREPROCESSED_MIHOMO_PATH" >&2
     exit 1
   fi

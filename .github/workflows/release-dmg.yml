@@ -171,6 +171,14 @@ jobs:
             dmg_suffix: intel-no-core
             artifact_name: dmg-x86_64-no-core
             bundle_mihomo_binary: '0'
+          - target_arch: universal
+            dmg_suffix: universal
+            artifact_name: dmg-universal
+            bundle_mihomo_binary: '1'
+          - target_arch: universal
+            dmg_suffix: universal-no-core
+            artifact_name: dmg-universal-no-core
+            bundle_mihomo_binary: '0'
     runs-on: macos-15
     permissions:
       contents: read

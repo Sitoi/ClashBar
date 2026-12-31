@@ -65,14 +65,16 @@
 - 📊 **可观测**：实时流量、连接、内存、日志过滤
 - 🌍 **中英双语**：简体中文 / English
 
-### 📏 体积对比（macOS Finder 显示值，仅供参考）
+### 📏 体积对比（仅供参考）
 
-| 客户端                 |     体积 |
-| ---------------------- | -------: |
-| ClashBar.app (No Core) |     3 MB |
-| ClashMac.app           |  75.2 MB |
-| Clash Verge.app        | 128.4 MB |
-| Clash Party.app        | 496.7 MB |
+| 客户端                         |     体积 |
+| ------------------------------ | -------: |
+| ClashBar.app (No Core, arm64)  |  2.66 MB |
+| ClashBar.app (No Core, x86_64) |  3.16 MB |
+| ClashBar.app (No Core, Universal) | 5.72 MB |
+| ClashMac.app                   |  75.2 MB |
+| Clash Verge.app                | 128.4 MB |
+| Clash Party.app                | 496.7 MB |
 
 ## 📦 安装
 
@@ -84,6 +86,8 @@ brew install --cask clashbar
 ```
 
 或从 [Releases](https://github.com/Sitoi/ClashBar/releases) 下载 `.dmg`，将 `ClashBar.app` 拖入 `/Applications`。
+
+Universal 通用版可在 Apple Silicon 和 Intel Mac 上原生运行。单架构版体积更小。首次安装建议选择内置内核版。
 
 卸载：
 
@@ -130,9 +134,13 @@ brew uninstall --zap --cask clashbar
 make build                 # 产出 dist/ClashBar.app（默认不含 Core）
 make build WITH_CORE=1     # 打包内置 mihomo
 make dist WITH_CORE=1      # app + dmg
+make universal             # 通用版，生成 *-universal-no-core.dmg
+make universal WITH_CORE=1 # 通用版，生成 *-universal.dmg，内置双架构 mihomo
 ```
 
-SwiftPM 不再复制 `Sources/ClashBar/Resources/bin`。离线打包可将对应架构的内核放在该目录下并命名为 `mihomo`，然后运行 `make build WITH_CORE=1 DOWNLOAD_MIHOMO=0`。预处理只写入 `dist/preprocess`，应用内仅保留一份 `Contents/Resources/bin/mihomo.gz`。
+默认按体积优化发布版。工具链支持时，构建脚本会合并同一模块的 LLVM 输出，并启用实验性的 SwiftUI 类型擦除。可使用 `make build RELEASE_OPTIMIZE_FOR_SIZE=0` 恢复常规 Release 优化。上表的 ClashBar 数据来自 Swift 6.4.4 无内核构建，按签名后应用内的文件字节数合计，工具链不同可能有差异。
+
+SwiftPM 不再复制 `Sources/ClashBar/Resources/bin`。离线打包可将对应架构的内核放在该目录下并命名为 `mihomo`，然后运行 `make build WITH_CORE=1 DOWNLOAD_MIHOMO=0`。离线构建通用版时，提供同时包含 arm64 和 x86_64 的 `mihomo`，运行 `make universal WITH_CORE=1 DOWNLOAD_MIHOMO=0`。预处理只写入 `dist/preprocess`，应用内仅保留一份 `Contents/Resources/bin/mihomo.gz`。
 
 ## 🙌 社区
 
