@@ -3,6 +3,52 @@ import Testing
 @testable import ClashBar
 
 struct ExitIPTests {
+    @Test func `resolve only unambiguous site policies`() async throws {
+        let site = try #require(URL(string: "https://api.example.test/ip"))
+        func route(
+            _ rules: [RuleItem] = [],
+            mode: CoreMode = .rule,
+            target: String = "direct",
+            bypass: [String] = [],
+            remote: Bool = false) -> ExitIPStore.Route
+        {
+            ExitIPStore.Route(
+                revision: 0,
+                mode: mode,
+                config: "test",
+                proxy: true,
+                endpoint: nil,
+                tun: false,
+                stack: nil,
+                running: true,
+                switching: false,
+                nodes: ["GLOBAL": "Auto", "Auto": target, "Ads": "REJECT"],
+                nodeTypes: ["Local": "Direct", "Block": "RejectDrop", "Reject": "VMess"],
+                rules: rules,
+                bypass: bypass,
+                remoteProxy: remote)
+        }
+        let domain = RuleItem(type: "Domain", payload: "api.EXAMPLE.test", proxy: "Auto")
+        let suffix = RuleItem(type: "DOMAIN-SUFFIX", payload: "example.test", proxy: "Ads")
+        let fallback = RuleItem(type: "Match", payload: nil, proxy: "REJECT")
+        #expect(await route([domain, suffix]).policy(for: site) == .direct)
+        #expect(await route([suffix, domain]).policy(for: site) == .reject)
+        let other = try #require(URL(string: "https://notexample.test"))
+        #expect(await route([suffix]).policy(for: other) == nil)
+        #expect(await route([domain, fallback], target: "Reject").policy(for: site) == nil)
+        #expect(await route([fallback], bypass: ["*.example.test"]).policy(for: site) == nil)
+        #expect(await route([fallback], remote: true).policy(for: site) == nil)
+        for type in ["RuleSet", "GeoIP", "ProcessName", "IP-CIDR"] {
+            let rule = RuleItem(type: type, payload: "unknown", proxy: "Auto")
+            #expect(await route([rule, fallback]).policy(for: site) == nil)
+        }
+        #expect(await route([fallback], mode: .direct).policy(for: site) == .direct)
+        #expect(await route(mode: .global, target: "Local").policy(for: site) == .direct)
+        #expect(await route(mode: .global, target: "Block").policy(for: site) == .reject)
+        #expect(await route(mode: .global, target: "reject-drop").policy(for: site) == .reject)
+        #expect(await route(mode: .global, target: "GLOBAL").policy(for: site) == nil)
+    }
+
     @Test func sites() throws {
         let defaults = try #require(ExitIPService.targets(ExitIPService.defaults))
         #expect(defaults.map(\.host) == ["x.com", "openai.com", "anthropic.com", "claude.ai"])

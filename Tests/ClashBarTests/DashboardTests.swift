@@ -1044,6 +1044,61 @@ struct DashboardTests {
         }
     }
 
+    @Test func `ExitIP checks direct sites and skips rejected sites across policy changes`() async throws {
+        try await self.withStubModel { model in
+            let urls = try #require(ExitIPService.targets(ExitIPService.defaults))
+            let calls = OSAllocatedUnfairLock(initialState: [URL]())
+            model.isPanelPresented = true
+            model.isTunEnabled = true
+            model.currentMode = .rule
+            model.ruleItems = [
+                RuleItem(type: "DomainSuffix", payload: "x.com", proxy: "Auto"),
+                RuleItem(type: "DomainKeyword", payload: "openai", proxy: "DIRECT"),
+                RuleItem(type: "Domain", payload: "anthropic.com", proxy: "REJECT"),
+                RuleItem(type: "Match", payload: nil, proxy: "Normal"),
+            ]
+            model.proxyGroups = [ProxyGroup(name: "Auto", now: "DIRECT", all: ["DIRECT", "REJECT"])]
+            let address = ExitIPService.Result.address(.init(ip: "192.0.2.8", country: "JP"))
+            let root = ExitIPSection(store: model.exitIPStore) { url in
+                calls.withLock { $0.append(url) }
+                return .init(result: url == urls[0] ? address : .unsupported, milliseconds: 42)
+            }
+            .environmentObject(model)
+            .environmentObject(model.proxyStore)
+            .defaultAppStorage(model.defaults)
+            let panel = NSPanel(
+                contentRect: CGRect(x: 0, y: 0, width: 372, height: 140),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false)
+            panel.contentView = NSHostingView(rootView: root)
+            defer { panel.contentView = nil }
+            panel.contentView?.layoutSubtreeIfNeeded()
+            let store = model.exitIPStore
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(store.checks[urls[0]]?.policy == .direct)
+            #expect(store.checks[urls[0]]?.measurement?.result == address)
+            #expect(store.checks[urls[0]]?.samples == [42])
+            #expect(store.checks[urls[1]]?.policy == .direct)
+            #expect(store.checks[urls[1]]?.measurement?.result == .unsupported)
+            #expect(store.checks[urls[2]]?.policy == .reject)
+            #expect(store.checks[urls[3]]?.policy == nil)
+            #expect(Set(calls.withLock { $0 }) == [urls[0], urls[1], urls[3]])
+            calls.withLock { $0.removeAll() }
+            model.proxyGroups = [ProxyGroup(name: "Auto", now: "REJECT", all: ["DIRECT", "REJECT"])]
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(store.checks[urls[0]]?.policy == .reject)
+            #expect(store.checks[urls[0]]?.measurement == nil)
+            #expect(store.checks[urls[0]]?.samples == [])
+            #expect(!calls.withLock { $0.contains(urls[0]) || $0.contains(urls[2]) })
+            model.ruleItems = [RuleItem(type: "Match", payload: nil, proxy: "DIRECT")]
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(store.checks[urls[0]]?.measurement?.result == address)
+            #expect(store.checks[urls[2]]?.policy == .direct)
+            #expect(calls.withLock { $0.contains(urls[2]) })
+        }
+    }
+
     @Test func `ExitIP refresh coalesces switches and waits for expansion`() async throws {
         try await self.withStubModel { model in
             let calls = OSAllocatedUnfairLock(initialState: [URL]())

@@ -135,7 +135,10 @@
 "ui.exit.direct" = "May connect directly";
 "ui.exit.latency" = "HTTPS time to response headers, including connection setup";
 "ui.exit.privacy" = "With proxy or TUN on, sites are checked on first expansion and after node or profile changes. Direct mode requires manual checks. Results stay in memory. Sites may see your public IP on direct routes.";
-"ui.exit.unsupported" = "No IP returned";
+"ui.exit.direct_route" = "Direct";
+"ui.exit.rejected" = "Blocked";
+"ui.exit.rejected_hint" = "The current policy is REJECT. The check was skipped and there is no exit IP.";
+"ui.exit.unsupported" = "No IP in response";
 "ui.exit.failed" = "Check failed";
 "ui.quick.copy_terminal" = "Copy Terminal Command";
 "ui.quick.copy_terminal_current_endpoint" = "Copy Current Endpoint Command";

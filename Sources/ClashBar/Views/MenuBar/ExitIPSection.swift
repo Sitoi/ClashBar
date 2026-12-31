@@ -34,7 +34,13 @@ struct ExitIPSection: TranslatingView {
             running: self.appViewModel.canUseController && !self.appViewModel.showsDashboard,
             switching: self.appViewModel.isCoreActionProcessing || self.appViewModel.modeSwitchInFlight
                 || self.proxyStore.isProxySyncing || self.appViewModel.isTunSyncing,
-            nodes: self.proxyStore.proxyGroups.map(\.now))
+            nodes: self.proxyStore.proxyGroups.reduce(into: [:]) { nodes, group in
+                nodes[group.name] = group.now ?? ""
+            },
+            nodeTypes: self.proxyStore.proxyNodeTypes,
+            rules: self.appViewModel.currentMode == .rule ? self.proxyStore.ruleItems : [],
+            bypass: self.appViewModel.lastSavedSystemProxyExceptions,
+            remoteProxy: self.appViewModel.isSystemProxyUsingRemoteCore)
     }
 
     var body: some View {
@@ -116,9 +122,10 @@ struct ExitIPSection: TranslatingView {
                 .lineLimit(1).truncationMode(.middle)
                 .help(url.absoluteString)
             Spacer(minLength: 0)
-            self.status(measurement?.result)
+            self.status(measurement?.result, policy: check?.policy)
                 .font(.app(size: T.FontSize.caption, weight: .medium))
                 .foregroundStyle(self.nativeSecondaryLabel)
+                .lineLimit(1)
             HStack(spacing: T.space2) {
                 self.delayBadge(
                     check?.samples ?? [],
@@ -135,6 +142,7 @@ struct ExitIPSection: TranslatingView {
                     self.store.check([url], route: self.route, measure: self.measure)
                 }
                 .frame(width: T.listActionSize)
+                .disabled(check?.policy == .reject)
             }
             .fixedSize(horizontal: true, vertical: false)
         }
@@ -145,20 +153,27 @@ struct ExitIPSection: TranslatingView {
     }
 
     @ViewBuilder
-    private func status(_ result: ExitIPService.Result?) -> some View {
-        switch result {
-        case let .address(address):
-            Text(address.ip)
-                .monospacedDigit()
-                .lineLimit(1).truncationMode(.middle)
-                .textSelection(.enabled)
-                .help(address.ip)
-        case .unsupported:
-            Text(self.tr("ui.exit.unsupported")).foregroundStyle(self.nativeSecondaryLabel)
-        case .failed:
-            Text(self.tr("ui.exit.failed")).foregroundStyle(self.nativePrimaryLabel)
-        case nil:
-            Text("—").foregroundStyle(self.nativeSecondaryLabel)
+    private func status(_ result: ExitIPService.Result?, policy: ExitIPStore.Policy?) -> some View {
+        if policy == .reject {
+            Text(self.tr("ui.exit.rejected")).help(self.tr("ui.exit.rejected_hint"))
+        } else {
+            if policy == .direct {
+                Text(self.tr("ui.exit.direct_route"))
+            }
+            switch result {
+            case let .address(address):
+                Text(address.ip)
+                    .monospacedDigit()
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .help(address.ip)
+            case .unsupported:
+                Text(self.tr("ui.exit.unsupported")).help(self.tr("ui.exit.format"))
+            case .failed:
+                Text(self.tr("ui.exit.failed")).foregroundStyle(self.nativePrimaryLabel)
+            case nil:
+                Text("—")
+            }
         }
     }
 
