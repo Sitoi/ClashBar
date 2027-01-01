@@ -1,6 +1,6 @@
 import Foundation
 
-enum AppLogSource: String, Codable, Equatable, CaseIterable, Identifiable {
+enum AppLogSource: String, Equatable, CaseIterable, Identifiable {
     case clashbar
     case mihomo
 
@@ -9,7 +9,7 @@ enum AppLogSource: String, Codable, Equatable, CaseIterable, Identifiable {
     }
 }
 
-struct AppErrorLogEntry: Codable, Equatable, Identifiable {
+struct AppErrorLogEntry: Equatable, Identifiable {
     let id: UUID
     let timestamp: Date
     let source: AppLogSource
@@ -31,11 +31,11 @@ struct AppErrorLogEntry: Codable, Equatable, Identifiable {
     }
 }
 
-struct LogsResponse: Codable, Equatable {
+struct LogsResponse: Decodable, Equatable {
     let logs: [LogLine]?
 }
 
-struct LogLine: Codable, Equatable {
+struct LogLine: Decodable, Equatable {
     let type: String?
     let payload: String?
 }
@@ -43,13 +43,9 @@ struct LogLine: Codable, Equatable {
 struct DelayMeasurement: Decodable, Equatable {
     let value: Int?
 
-    private enum CodingKeys: String, CodingKey {
-        case delay
-    }
-
     init(from decoder: Decoder) throws {
-        if let container = try? decoder.container(keyedBy: CodingKeys.self),
-           let value = try container.decodeIfPresent(Int.self, forKey: .delay)
+        if let container = try? decoder.container(keyedBy: MihomoKey.self),
+           let value = try container.decodeIfPresent(Int.self, forKey: "delay")
         {
             self.value = value
             return

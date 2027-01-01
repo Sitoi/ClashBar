@@ -35,7 +35,7 @@ extension AppViewModel {
         await self.patchSingleConfig(key, value: .bool(value))
     }
 
-    func patchSingleConfig(_ key: String, value: ConfigPatchValue) async {
+    func patchSingleConfig(_ key: String, value: JSONValue) async {
         _ = await self.patchConfigBody(
             [key: value],
             syncingKey: key,
@@ -44,7 +44,7 @@ extension AppViewModel {
 
     @discardableResult
     func patchConfigBody(
-        _ body: [String: ConfigPatchValue],
+        _ body: [String: JSONValue],
         syncingKey: String,
         successMessage: String,
         syncSystemProxyPort: Bool = true) async -> Bool
@@ -76,7 +76,7 @@ extension AppViewModel {
         do {
             ensureAPIClient()
             appendLog(level: "info", message: "PATCH /configs [\(patchKeysDescription)]")
-            try await self.clientOrThrow().requestNoResponse(.patchConfigs(body: body.mapValues(\.jsonValue)))
+            try await self.clientOrThrow().requestNoResponse(.patchConfigs(body: body))
             appendLog(level: "info", message: "PATCH /configs succeeded [\(patchKeysDescription)]")
             if editingPorts, self.isRemoteTarget {
                 let config = try await self.fetchRuntimeConfigSnapshot()
@@ -267,8 +267,8 @@ extension AppViewModel {
         ]
     }
 
-    func tunOverlayPatchBody(enabled: Bool) async -> [String: ConfigPatchValue] {
-        var tunBody: [String: ConfigPatchValue] = ["enable": .bool(enabled)]
+    func tunOverlayPatchBody(enabled: Bool) async -> [String: JSONValue] {
+        var tunBody: [String: JSONValue] = ["enable": .bool(enabled)]
         if enabled, let stack = await self.preferredTunStack() {
             tunBody["stack"] = .string(stack)
         }
@@ -278,9 +278,9 @@ extension AppViewModel {
     func validatedPortPatchBody(
         fields: [SettingsPortField],
         errorMessageKey: String,
-        skipEmptyValues: Bool) -> [String: ConfigPatchValue]?
+        skipEmptyValues: Bool) -> [String: JSONValue]?
     {
-        var body: [String: ConfigPatchValue] = [:]
+        var body: [String: JSONValue] = [:]
 
         for field in fields {
             let trimmedValue = field.value.trimmed

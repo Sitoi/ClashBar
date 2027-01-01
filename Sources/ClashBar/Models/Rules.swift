@@ -6,13 +6,9 @@ struct RulesSummary: Decodable, Equatable {
     let rules: [RuleItem]
     let totalCount: Int
 
-    private enum CodingKeys: String, CodingKey {
-        case rules
-    }
-
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        guard var rulesContainer = try? container.nestedUnkeyedContainer(forKey: .rules) else {
+        let container = try decoder.container(keyedBy: MihomoKey.self)
+        guard var rulesContainer = try? container.nestedUnkeyedContainer(forKey: "rules") else {
             self.rules = []
             self.totalCount = 0
             return

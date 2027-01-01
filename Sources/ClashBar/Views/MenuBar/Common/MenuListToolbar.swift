@@ -80,14 +80,7 @@ extension View {
                 Text(title)
             }
         }
-        .menuStyle(.borderlessButton)
-        .controlSize(.small)
-        .menuIndicator(.visible)
-        .frame(width: T.listFilterWidth, height: T.listActionSize, alignment: .leading)
-        .background(isActive ? T.accent.opacity(T.Opacity.selection) : .clear, in: .rect(cornerRadius: T.cornerRadius))
-        .accessibilityLabel(help)
-        .accessibilityValue(title)
-        .help(title == help ? title : "\(help) · \(title)")
+        .modifier(FilterMenuStyle(title: title, isActive: isActive, help: help))
     }
 
     func filterMenuItem(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -131,6 +124,26 @@ extension View {
                 }
             }
         }
+    }
+}
+
+private struct FilterMenuStyle: ViewModifier {
+    let title: String
+    let isActive: Bool
+    let help: String
+
+    func body(content: Content) -> some View {
+        content
+            .menuStyle(.borderlessButton)
+            .controlSize(.small)
+            .menuIndicator(.visible)
+            .frame(width: T.listFilterWidth, height: T.listActionSize, alignment: .leading)
+            .background(
+                self.isActive ? T.accent.opacity(T.Opacity.selection) : .clear,
+                in: .rect(cornerRadius: T.cornerRadius))
+            .accessibilityLabel(self.help)
+            .accessibilityValue(self.title)
+            .help(self.title == self.help ? self.title : "\(self.help) · \(self.title)")
     }
 }
 

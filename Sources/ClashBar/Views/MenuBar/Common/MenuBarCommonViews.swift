@@ -235,15 +235,7 @@ extension View {
     }
 
     func controlRow(_ title: String, symbol: String, @ViewBuilder trailing: () -> some View) -> some View {
-        HStack(spacing: T.space6) {
-            self.controlRowLabel(symbol: symbol, title: title)
-                .minimumScaleFactor(T.minimumScale)
-                .layoutPriority(1)
-            Spacer(minLength: 0)
-            trailing()
-        }
-        .padding(.horizontal, T.space4)
-        .frame(height: T.controlRowHeight)
+        trailing().modifier(ControlRow(title: title, symbol: symbol))
     }
 
     func menuSectionHeader(
@@ -323,9 +315,12 @@ extension View {
         size: CGFloat = T.rowIconWidth,
         fontSize: CGFloat = T.FontSize.body,
         hierarchicalSymbol: Bool = false,
-        action: @escaping () async -> Void) -> some View
+        selected: Bool = false,
+        action: @escaping () async -> Void) -> CompactAsyncIconButton
     {
         CompactAsyncIconButton(
+            label: label,
+            selected: selected,
             symbol: symbol,
             tint: tint,
             baseTint: baseTint ?? self.nativeSecondaryLabel,
@@ -335,8 +330,6 @@ extension View {
             fontSize: fontSize,
             hierarchicalSymbol: hierarchicalSymbol,
             action: action)
-            .accessibilityLabel(label)
-            .help(label)
     }
 
     func compactTopIcon(
@@ -348,7 +341,7 @@ extension View {
         toneOverride: Color? = nil,
         selected: Bool = false,
         isLoading: Bool = false,
-        action: @escaping () async -> Void) -> some View
+        action: @escaping () async -> Void) -> CompactAsyncIconButton
     {
         let tone: Color = if let toneOverride {
             toneOverride
@@ -366,11 +359,8 @@ extension View {
             role: role,
             isLoading: isLoading,
             size: size,
+            selected: selected,
             action: action)
-            .background(
-                selected ? self.nativeAccent.opacity(T.Opacity.selection) : .clear,
-                in: .rect(cornerRadius: T.cornerRadius))
-            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     func compareLatency(lhs: Int?, rhs: Int?, ascending: Bool) -> ComparisonResult {
@@ -410,7 +400,26 @@ extension View {
     }
 }
 
+private struct ControlRow: ViewModifier {
+    let title: String
+    let symbol: String
+
+    func body(content: Content) -> some View {
+        HStack(spacing: T.space6) {
+            content.controlRowLabel(symbol: self.symbol, title: self.title)
+                .minimumScaleFactor(T.minimumScale)
+                .layoutPriority(1)
+            Spacer(minLength: 0)
+            content
+        }
+        .padding(.horizontal, T.space4)
+        .frame(height: T.controlRowHeight)
+    }
+}
+
 struct CompactAsyncIconButton: View {
+    let label: String
+    let selected: Bool
     let symbol: String
     let tint: Color
     let baseTint: Color
@@ -447,5 +456,11 @@ struct CompactAsyncIconButton: View {
             in: .rect(cornerRadius: T.cornerRadius))
         .disabled(self.isLoading)
         .onHover { self.hovered = $0 }
+        .accessibilityLabel(self.label)
+        .help(self.label)
+        .background(
+            self.selected ? self.nativeAccent.opacity(T.Opacity.selection) : .clear,
+            in: .rect(cornerRadius: T.cornerRadius))
+        .accessibilityAddTraits(self.selected ? .isSelected : [])
     }
 }

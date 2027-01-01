@@ -310,7 +310,7 @@ extension AppViewModel {
               self.canUseController else { throw APIError.invalidResponse }
         let client = try self.clientOrThrow()
         for attempt in 0..<2 {
-            try await client.requestNoResponse(.patchConfigs(body: body.mapValues(\.jsonValue)))
+            try await client.requestNoResponse(.patchConfigs(body: body))
             let config: ConfigSnapshot = try await client.request(.getConfigs)
             try Task.checkCancellation()
             guard client === self.apiClient, target == self.remoteMachineStore.activeTarget, self.canUseController
@@ -343,7 +343,7 @@ extension AppViewModel {
 
 extension EditableSettingsSnapshot {
     /// Subscription files still control ports and log level on hot reload.
-    var coreSettingsPatch: [String: ConfigPatchValue] {
+    var coreSettingsPatch: [String: JSONValue] {
         [
             "mode": .string(self.mode.rawValue),
             "allow-lan": .bool(self.allowLan),

@@ -69,9 +69,9 @@
 
 | 客户端                         |     体积 |
 | ------------------------------ | -------: |
-| ClashBar.app (No Core, arm64)  |  2.66 MB |
-| ClashBar.app (No Core, x86_64) |  3.16 MB |
-| ClashBar.app (No Core, Universal) | 5.72 MB |
+| ClashBar.app (No Core, arm64)  |  2.56 MB |
+| ClashBar.app (No Core, x86_64) |  3.07 MB |
+| ClashBar.app (No Core, Universal) | 5.53 MB |
 | ClashMac.app                   |  75.2 MB |
 | Clash Verge.app                | 128.4 MB |
 | Clash Party.app                | 496.7 MB |

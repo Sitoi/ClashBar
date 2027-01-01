@@ -14,19 +14,6 @@ struct ProviderDetail: Decodable, Equatable {
     let subscriptionInfo: ProviderSubscriptionInfo?
     let proxies: [ProviderProxyNode]?
 
-    private enum CodingKeys: String, CodingKey {
-        case name
-        case vehicleType
-        case testUrl
-        case timeout
-        case updatedAt
-        case ruleCount
-        case rulesCount
-        case count
-        case subscriptionInfo
-        case proxies
-    }
-
     init(
         name: String?,
         vehicleType: String?,
@@ -48,17 +35,17 @@ struct ProviderDetail: Decodable, Equatable {
     }
 
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.name = try container.decodeIfPresent(String.self, forKey: .name)
-        self.vehicleType = try container.decodeIfPresent(String.self, forKey: .vehicleType)
-        self.testUrl = try container.decodeIfPresent(String.self, forKey: .testUrl).trimmedNonEmpty
-        self.timeout = container.decodeFlexibleInt(forKey: .timeout).positiveOrNil
-        self.updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
-        self.ruleCount = try container.decodeIfPresent(Int.self, forKey: .ruleCount)
-            ?? container.decodeIfPresent(Int.self, forKey: .rulesCount)
-            ?? container.decodeIfPresent(Int.self, forKey: .count)
-        self.subscriptionInfo = try container.decodeIfPresent(ProviderSubscriptionInfo.self, forKey: .subscriptionInfo)
-        self.proxies = try container.decodeIfPresent([ProviderProxyNode].self, forKey: .proxies)
+        let container = try decoder.container(keyedBy: MihomoKey.self)
+        self.name = try container.decodeIfPresent(String.self, forKey: "name")
+        self.vehicleType = try container.decodeIfPresent(String.self, forKey: "vehicleType")
+        self.testUrl = try container.decodeIfPresent(String.self, forKey: "testUrl").trimmedNonEmpty
+        self.timeout = container.decodeFlexibleInt(forKey: "timeout").positiveOrNil
+        self.updatedAt = try container.decodeIfPresent(String.self, forKey: "updatedAt")
+        self.ruleCount = try container.decodeIfPresent(Int.self, forKey: "ruleCount")
+            ?? container.decodeIfPresent(Int.self, forKey: "rulesCount")
+            ?? container.decodeIfPresent(Int.self, forKey: "count")
+        self.subscriptionInfo = try container.decodeIfPresent(ProviderSubscriptionInfo.self, forKey: "subscriptionInfo")
+        self.proxies = try container.decodeIfPresent([ProviderProxyNode].self, forKey: "proxies")
     }
 
     func with(proxies: [ProviderProxyNode]?) -> ProviderDetail {
@@ -80,23 +67,12 @@ struct ProviderSubscriptionInfo: Decodable, Equatable {
     let total: Int64?
     let expire: Int64?
 
-    private enum CodingKeys: String, CodingKey {
-        case upload
-        case download
-        case total
-        case expire
-        case uploadUpper = "Upload"
-        case downloadUpper = "Download"
-        case totalUpper = "Total"
-        case expireUpper = "Expire"
-    }
-
     init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.upload = c.decodeInt64WithFallback(primary: .upload, fallback: .uploadUpper)
-        self.download = c.decodeInt64WithFallback(primary: .download, fallback: .downloadUpper)
-        self.total = c.decodeInt64WithFallback(primary: .total, fallback: .totalUpper)
-        self.expire = c.decodeInt64WithFallback(primary: .expire, fallback: .expireUpper)
+        let c = try decoder.container(keyedBy: MihomoKey.self)
+        self.upload = c.decodeInt64WithFallback(primary: "upload", fallback: "Upload")
+        self.download = c.decodeInt64WithFallback(primary: "download", fallback: "Download")
+        self.total = c.decodeInt64WithFallback(primary: "total", fallback: "Total")
+        self.expire = c.decodeInt64WithFallback(primary: "expire", fallback: "Expire")
     }
 }
 
@@ -105,12 +81,6 @@ struct ProviderProxyNode: Decodable, Equatable {
     let type: String?
     let delayHistory: [ProxyDelaySample]
 
-    private enum CodingKeys: String, CodingKey {
-        case name
-        case type
-        case history
-    }
-
     init(name: String, type: String? = nil, delayHistory: [ProxyDelaySample] = []) {
         self.name = name
         self.type = type
@@ -118,9 +88,9 @@ struct ProviderProxyNode: Decodable, Equatable {
     }
 
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? "-"
-        self.type = try container.decodeIfPresent(String.self, forKey: .type)
-        self.delayHistory = container.decodeDelayHistory(forKey: .history)
+        let container = try decoder.container(keyedBy: MihomoKey.self)
+        self.name = try container.decodeIfPresent(String.self, forKey: "name") ?? "-"
+        self.type = try container.decodeIfPresent(String.self, forKey: "type")
+        self.delayHistory = container.decodeDelayHistory(forKey: "history")
     }
 }

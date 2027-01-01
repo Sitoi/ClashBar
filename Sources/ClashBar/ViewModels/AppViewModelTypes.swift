@@ -77,26 +77,6 @@ enum ConfigLogLevel: String, CaseIterable, Identifiable {
     }
 }
 
-enum ConfigPatchValue {
-    case bool(Bool)
-    case int(Int)
-    case string(String)
-    indirect case object([String: ConfigPatchValue])
-
-    var jsonValue: JSONValue {
-        switch self {
-        case let .bool(value):
-            .bool(value)
-        case let .int(value):
-            .int(value)
-        case let .string(value):
-            .string(value)
-        case let .object(value):
-            .object(value.mapValues(\.jsonValue))
-        }
-    }
-}
-
 enum StatusBarDisplayMode: String, CaseIterable, Identifiable {
     case iconOnly = "icon_only"
     case iconAndSpeed = "icon_and_speed"

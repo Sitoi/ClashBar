@@ -221,6 +221,66 @@ struct RegressionTests {
         #expect(viewModel.output.rules == [rules[4]])
     }
 
+    @Test func `Mihomo replies keep legacy keys and flexible values`() throws {
+        let decoder = JSONDecoder()
+        let traffic = try decoder.decode(
+            TrafficSnapshot.self,
+            from: Data(#"{"upTotal":7,"uptotal":4,"downloadTotal":8}"#.utf8))
+        #expect(traffic == TrafficSnapshot(up: 0, down: 0, upTotal: 7, downTotal: 8))
+        let reply = """
+        {"rulesCount":4,"timeout":"5000","subscriptionInfo":{"Upload":2,"download":3,"Total":5,"Expire":9},
+         "proxies":[{"name":"a","history":[{"delay":"48"}]}]}
+        """
+        let provider = try decoder.decode(ProviderDetail.self, from: Data(reply.utf8))
+        #expect(provider.ruleCount == 4 && provider.timeout == 5000)
+        #expect(provider.proxies?.first?.delayHistory.first?.delay == 48)
+        let info = try #require(provider.subscriptionInfo)
+        #expect([info.upload, info.download, info.total, info.expire] == [2, 3, 5, 9])
+        let config = try decoder.decode(
+            ConfigSnapshot.self,
+            from: Data(#"{"tun":{"enable":"yes","stack":" mixed "}}"#.utf8))
+        #expect(config.tunEnabled == true && config.tun?.stack == "mixed")
+    }
+
+    @Test @MainActor func `connection aliases and sort tie breakers survive decoding`() throws {
+        let reply = """
+        {"connections":[
+          {"id":"c","upload":1,"download":3,"rule_payload":12,"chain":" A ","metadata":{"type":"tcp","source_ip":"s"}},
+          {"id":"b","upload":3,"download":1,"start":"2026-01-01T00:00:00Z","chains":[" B ",""]},
+          {"id":"a","upload":3,"start":"2026-01-02T00:00:00Z"}]}
+        """
+        let rows = try JSONDecoder().decode(ConnectionsSnapshot.self, from: Data(reply.utf8)).connections
+        try #require(rows.count == 3)
+        #expect(rows[0].chains == ["A"] && rows[1].chains == ["B"])
+        #expect(rows[0].metadata?.sourceIP == "s" && rows[0].metadata?.network == "tcp")
+        #expect(rows[0].rulePayload == "12")
+        let model = ConnectionsViewModel()
+        for (sort, expected) in [
+            (ConnectionsSortOption.default, "cba"), (.newest, "abc"), (.oldest, "bac"),
+            (.uploadDesc, "abc"), (.downloadDesc, "cba"), (.totalDesc, "bca"),
+        ] {
+            model.sortOption = sort
+            model.updateVisibleConnections(from: rows) { _ in "" }
+            #expect(model.visibleConnections.map(\.id).joined() == expected)
+        }
+    }
+
+    @Test func `controller request bodies preserve payload and nested patch types`() throws {
+        func check(_ endpoint: Endpoint, _ expected: [String: Any]) throws {
+            let data = try #require(endpoint.body)
+            let actual = try #require(JSONSerialization.jsonObject(with: data) as? NSDictionary)
+            #expect(actual.isEqual(to: expected))
+        }
+        try check(.putConfigs(force: true, path: "a", payload: ""), ["payload": ""])
+        try check(.putConfigs(force: false, path: "a", payload: nil), ["path": "a"])
+        try check(.switchProxy(name: "g", target: "日本"), ["name": "日本"])
+        try check(.upgradeCore, ["path": "", "payload": ""])
+        try check(
+            .patchConfigs(body: ["port": .int(7890), "tun": .object(["enable": .bool(true)])]),
+            ["port": 7890, "tun": ["enable": true]])
+        #expect(Endpoint.getConfigs.body == nil)
+    }
+
     @Test func `group delay includes missing and timed out nodes`() {
         let group = ProxyGroup(name: "auto", all: ["a", "b"])
         #expect(group.measuredDelays(["b": 42]) == ["a": 0, "b": 42])
@@ -292,8 +352,9 @@ struct RegressionTests {
         let data = Data(#"{"mode":"global","allow-lan":true,"ipv6":false,"tcp-concurrent":true,"mixed-port":7890}"#
             .utf8)
         let config = try JSONDecoder().decode(ConfigSnapshot.self, from: data)
-        let patch = EditableSettingsSnapshot(config: config).coreSettingsPatch
-            .mapValues { $0.jsonValue.foundationObject }
+        let body = EditableSettingsSnapshot(config: config).coreSettingsPatch
+        let encoded = try #require(Endpoint.patchConfigs(body: body).body)
+        let patch = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         #expect(patch["mode"] as? String == "global")
         #expect(patch["allow-lan"] as? Bool == true)
         #expect(patch["ipv6"] as? Bool == false)

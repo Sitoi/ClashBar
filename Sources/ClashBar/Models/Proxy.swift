@@ -11,14 +11,10 @@ struct FlexibleDelayHistoryEntry: Decodable {
     let delay: Int?
     let time: String?
 
-    private enum CodingKeys: String, CodingKey {
-        case delay, time
-    }
-
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.delay = container.decodeFlexibleInt(forKey: .delay)
-        self.time = try? container.decode(String.self, forKey: .time)
+        let container = try decoder.container(keyedBy: MihomoKey.self)
+        self.delay = container.decodeFlexibleInt(forKey: "delay")
+        self.time = try? container.decode(String.self, forKey: "time")
     }
 
     var sample: ProxyDelaySample? {
@@ -113,41 +109,24 @@ struct ProxyGroup: Decodable, Equatable {
         return delays
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case name
-        case type
-        case now
-        case all
-        case testUrl
-        case timeout
-        case icon
-        case hidden
-        case history
-    }
-
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? "Unknown"
-        self.type = try container.decodeIfPresent(String.self, forKey: .type)
-        self.now = try container.decodeIfPresent(String.self, forKey: .now)
-        self.all = try container.decodeIfPresent([String].self, forKey: .all) ?? []
-        self.testUrl = try container.decodeIfPresent(String.self, forKey: .testUrl).trimmedNonEmpty
-        self.timeout = container.decodeFlexibleInt(forKey: .timeout).positiveOrNil
-        self.icon = try container.decodeIfPresent(String.self, forKey: .icon).trimmedNonEmpty
-        self.hidden = try container.decodeIfPresent(Bool.self, forKey: .hidden)
-        self.delayHistory = container.decodeDelayHistory(forKey: .history)
+        let container = try decoder.container(keyedBy: MihomoKey.self)
+        self.name = try container.decodeIfPresent(String.self, forKey: "name") ?? "Unknown"
+        self.type = try container.decodeIfPresent(String.self, forKey: "type")
+        self.now = try container.decodeIfPresent(String.self, forKey: "now")
+        self.all = try container.decodeIfPresent([String].self, forKey: "all") ?? []
+        self.testUrl = try container.decodeIfPresent(String.self, forKey: "testUrl").trimmedNonEmpty
+        self.timeout = container.decodeFlexibleInt(forKey: "timeout").positiveOrNil
+        self.icon = try container.decodeIfPresent(String.self, forKey: "icon").trimmedNonEmpty
+        self.hidden = try container.decodeIfPresent(Bool.self, forKey: "hidden")
+        self.delayHistory = container.decodeDelayHistory(forKey: "history")
     }
 }
 
-struct ConfigSnapshot: Codable, Equatable {
-    struct TunConfig: Codable, Equatable {
+struct ConfigSnapshot: Decodable, Equatable {
+    struct TunConfig: Decodable, Equatable {
         let enable: Bool?
         let stack: String?
-
-        private enum CodingKeys: String, CodingKey {
-            case enable
-            case stack
-        }
 
         init(enable: Bool?, stack: String?) {
             self.enable = enable
@@ -155,9 +134,9 @@ struct ConfigSnapshot: Codable, Equatable {
         }
 
         init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.enable = container.decodeFlexibleBool(forKey: .enable)
-            self.stack = container.decodeFlexibleString(forKey: .stack)
+            let container = try decoder.container(keyedBy: MihomoKey.self)
+            self.enable = container.decodeFlexibleBool(forKey: "enable")
+            self.stack = container.decodeFlexibleString(forKey: "stack")
         }
     }
 

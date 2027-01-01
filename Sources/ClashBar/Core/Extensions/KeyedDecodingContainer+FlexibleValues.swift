@@ -1,5 +1,23 @@
 import Foundation
 
+/// One key type keeps hand-written Mihomo decoders from specializing the same helpers per response.
+struct MihomoKey: CodingKey, ExpressibleByStringLiteral {
+    let stringValue: String
+    var intValue: Int? { nil }
+
+    init(stringValue: String) {
+        self.stringValue = stringValue
+    }
+
+    init(stringLiteral value: String) {
+        self.init(stringValue: value)
+    }
+
+    init?(intValue: Int) {
+        nil
+    }
+}
+
 extension KeyedDecodingContainer {
     func decodeFlexibleBool(forKey key: Key) -> Bool? {
         if let value = try? self.decodeIfPresent(Bool.self, forKey: key) {
