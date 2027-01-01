@@ -31,8 +31,8 @@ struct ConnectionsTabView: TranslatingView {
                     : "ui.empty.connections.no_match"),
                 symbol: "link")
             {
-                LazyVStack(spacing: 0) {
-                    SeparatedForEach(data: connections) { conn in
+                LazyVStack(spacing: T.space2) {
+                    ForEach(connections) { conn in
                         self.connectionRow(conn)
                     }
                 }

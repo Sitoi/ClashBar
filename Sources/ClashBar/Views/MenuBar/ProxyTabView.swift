@@ -533,8 +533,6 @@ struct ProxyTabView: TranslatingView {
                         self.tunStackChip(option)
                     }
                 }
-                .padding(T.space2)
-                .background(self.nativeBadgeFill, in: .rect(cornerRadius: T.cornerRadius + T.space2))
                 if self.appViewModel.isTunSyncing {
                     ProgressView().controlSize(.mini)
                 }
@@ -577,8 +575,7 @@ struct ProxyTabView: TranslatingView {
             .background {
                 if active {
                     RoundedRectangle(cornerRadius: T.cornerRadius, style: .continuous)
-                        .fill(T.segmentFill)
-                        .shadow(color: self.nativeShadow.opacity(0.12), radius: 1, y: 1)
+                        .fill(self.nativeAccent.opacity(T.Opacity.selection))
                 } else if hovered {
                     RoundedRectangle(cornerRadius: T.cornerRadius).fill(self.nativeBadgeFill)
                 }

@@ -28,7 +28,6 @@ extension MenuBarRootView {
         }
         .padding(.horizontal, T.space4)
         .frame(height: T.footerHeight)
-        .overlay(alignment: .top) { self.hairline.padding(.horizontal, T.space4) }
     }
 
     var footerMihomoVersionText: String {

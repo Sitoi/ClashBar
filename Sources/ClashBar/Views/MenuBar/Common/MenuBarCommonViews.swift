@@ -3,22 +3,6 @@ import SwiftUI
 // swiftlint:disable:next type_name
 private typealias T = MenuBarLayoutTokens
 
-struct SeparatedForEach<Element: Identifiable, RowContent: View>: View {
-    let data: [Element]
-    @ViewBuilder let content: (Element) -> RowContent
-
-    var body: some View {
-        ForEach(self.data) { item in
-            VStack(spacing: 0) {
-                self.content(item)
-                if item.id != self.data.last?.id {
-                    self.rowSeparator
-                }
-            }
-        }
-    }
-}
-
 extension TranslatingView {
     func sectionDisclosure(isCollapsed: Binding<Bool>, reduceMotion: Bool) -> some View {
         let label = self.tr(isCollapsed.wrappedValue ? "ui.action.expand" : "ui.action.collapse")
@@ -114,15 +98,6 @@ extension TranslatingView {
 }
 
 extension View {
-    @ViewBuilder
-    func fillControlWidth() -> some View {
-        if #available(macOS 26, *) {
-            self.buttonSizing(.flexible)
-        } else {
-            self
-        }
-    }
-
     var nativeAccent: Color {
         T.accent
     }
@@ -261,29 +236,7 @@ extension View {
         @ViewBuilder leading: () -> some View,
         @ViewBuilder trailing: () -> some View) -> some View
     {
-        HStack(spacing: T.space6) {
-            leading().frame(width: T.rowIconWidth, height: T.rowIconWidth)
-
-            Text(title)
-                .font(.system(size: T.FontSize.body, weight: .semibold))
-                .foregroundStyle(self.nativePrimaryLabel)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-
-            if let count {
-                Text(count)
-                    .font(.app(size: T.FontSize.callout, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(self.nativeSecondaryLabel)
-                    .fixedSize()
-            }
-
-            Spacer(minLength: 0)
-            trailing()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: T.sectionHeaderHeight)
-        .padding(.horizontal, T.space4)
+        trailing().modifier(SectionHeader(title: title, count: count, leading: leading()))
     }
 
     var rowSeparator: some View {
@@ -400,6 +353,38 @@ extension View {
     }
 }
 
+private struct SectionHeader<Leading: View>: ViewModifier {
+    let title: String
+    let count: String?
+    let leading: Leading
+
+    func body(content: Content) -> some View {
+        HStack(spacing: T.space6) {
+            self.leading.frame(width: T.rowIconWidth, height: T.rowIconWidth)
+
+            Text(self.title)
+                .font(.system(size: T.FontSize.body, weight: .semibold))
+                .foregroundStyle(content.nativePrimaryLabel)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+
+            if let count = self.count {
+                Text(count)
+                    .font(.app(size: T.FontSize.callout, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(content.nativeSecondaryLabel)
+                    .fixedSize()
+            }
+
+            Spacer(minLength: 0)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: T.sectionHeaderHeight)
+        .padding(.horizontal, T.space4)
+    }
+}
+
 private struct ControlRow: ViewModifier {
     let title: String
     let symbol: String
@@ -430,6 +415,7 @@ struct CompactAsyncIconButton: View {
     let hierarchicalSymbol: Bool
     let action: () async -> Void
 
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @State private var hovered = false
 
     var body: some View {
@@ -452,15 +438,13 @@ struct CompactAsyncIconButton: View {
         }
         .buttonStyle(.borderless)
         .background(
-            self.hovered && !self.isLoading ? self.tint.opacity(T.Opacity.selection) : .clear,
+            (self.hovered && !self.isLoading) || (self.selected && self.differentiateWithoutColor)
+                ? self.tint.opacity(T.Opacity.selection) : .clear,
             in: .rect(cornerRadius: T.cornerRadius))
         .disabled(self.isLoading)
         .onHover { self.hovered = $0 }
         .accessibilityLabel(self.label)
         .help(self.label)
-        .background(
-            self.selected ? self.nativeAccent.opacity(T.Opacity.selection) : .clear,
-            in: .rect(cornerRadius: T.cornerRadius))
         .accessibilityAddTraits(self.selected ? .isSelected : [])
     }
 }

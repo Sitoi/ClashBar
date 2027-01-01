@@ -138,9 +138,7 @@ private struct FilterMenuStyle: ViewModifier {
             .controlSize(.small)
             .menuIndicator(.visible)
             .frame(width: T.listFilterWidth, height: T.listActionSize, alignment: .leading)
-            .background(
-                self.isActive ? T.accent.opacity(T.Opacity.selection) : .clear,
-                in: .rect(cornerRadius: T.cornerRadius))
+            .foregroundStyle(self.isActive ? T.accent : T.primaryLabel)
             .accessibilityLabel(self.help)
             .accessibilityValue(self.title)
             .help(self.title == self.help ? self.title : "\(self.help) · \(self.title)")
@@ -157,6 +155,8 @@ private struct MenuSearchField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
+        field.isBezeled = false
+        field.drawsBackground = false
         field.font = .systemFont(ofSize: T.FontSize.callout)
         field.sendsSearchStringImmediately = true
         field.target = context.coordinator

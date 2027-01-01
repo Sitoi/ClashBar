@@ -37,12 +37,9 @@ struct MenuBarRootView: TranslatingView {
     @EnvironmentObject var popoverLayoutModel: PopoverLayoutModel
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
-    @Namespace var segmentedSelectionNamespace
-
     @State var isSwitchingMachine = false
     @State var showRemoteMachineManager = false
     @State var hoveredTab: RootTab?
-    @State var hoveredMode: CoreMode?
     @State var headerHeight: CGFloat = 0
     @State var proxyHeight: CGFloat = 0
 
@@ -115,7 +112,15 @@ struct MenuBarRootView: TranslatingView {
         AppMaterialSurface(
             cornerRadius: T.panelCornerRadius,
             fallbackStyle: .material(.regularMaterial),
-            stroke: nativeSeparator)
+            stroke: .clear)
+            .overlay {
+                RadialGradient(
+                    colors: [self.nativeAccent.opacity(0.065), .clear],
+                    center: .topLeading,
+                    startRadius: 0,
+                    endRadius: T.panelWidth * 0.8)
+                    .allowsHitTesting(false)
+            }
             .shadow(
                 color: self.nativeShadow.opacity(
                     T.Shadow.standard.opacity),

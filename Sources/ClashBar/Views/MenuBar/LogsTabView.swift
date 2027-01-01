@@ -20,8 +20,8 @@ struct LogsTabView: TranslatingView {
                 message: self.tr(self.logsStore.errorLogs.isEmpty ? "ui.empty.logs" : "ui.empty.logs.no_match"),
                 symbol: "doc.text")
             {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    SeparatedForEach(data: logs) { log in
+                LazyVStack(alignment: .leading, spacing: T.space2) {
+                    ForEach(logs) { log in
                         self.logEntryRow(log)
                             .menuRowPadding(vertical: T.space4)
                             .background(self.nativeHoverRowBackground(self.hoveredLogID == log.id))
@@ -62,7 +62,9 @@ struct LogsTabView: TranslatingView {
                 selection: self.$viewModel.selectedLevels,
                 title: { self.tr($0.titleKey) },
                 toggle: self.viewModel.toggleLevel)
-            self.coreLogLevelMenu.fillControlWidth().frame(width: T.listAccessoryWidth)
+            self.coreLogLevelMenu
+                .buttonStyle(.borderless)
+                .frame(width: T.listAccessoryWidth, alignment: .leading)
         } actions: {
             self.compactTopIcon(
                 "doc.on.doc",

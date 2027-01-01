@@ -25,6 +25,7 @@ HELPER_PLIST_SOURCE="$ROOT/Sources/ProxyHelper/LaunchDaemons/${HELPER_LABEL}.pli
 cd "$ROOT"
 
 BUILD_ARGS=(-c release)
+STRIP_ARGS=(-S -x)
 if [ "$RELEASE_OPTIMIZE_FOR_SIZE" = "1" ]; then
   BUILD_ARGS+=(-Xswiftc -Osize)
   # Share repeated code across source files and shorten nested SwiftUI type references.
@@ -35,6 +36,17 @@ if [ "$RELEASE_OPTIMIZE_FOR_SIZE" = "1" ]; then
       BUILD_ARGS+=(-Xswiftc -Xfrontend -Xswiftc "$option")
     fi
   done
+  # Under Rosetta the shell architecture can differ from Swift's default target.
+  build_target="${TARGET_ARCH:-$(swiftc -print-target-info | plutil -extract target.triple raw -o - -)}"
+  if [ "${build_target%%-*}" = x86_64 ]; then
+    # Both binaries are executables. Keep imports and globals referenced by dynamic libraries.
+    STRIP_ARGS=(-u -r)
+    # Limit repeated inlining on Intel without disabling small-function inlining.
+    inline_option=-sil-inline-caller-benefit-reduction-factor
+    if grep -Eq "^[[:space:]]+$inline_option[[:space:]]" <<< "$frontend_options"; then
+      BUILD_ARGS+=(-Xswiftc -Xfrontend -Xswiftc "$inline_option" -Xswiftc -Xfrontend -Xswiftc 8)
+    fi
+  fi
 fi
 if [ "$TARGET_ARCH" = universal ]; then
   BUILD_ARGS+=(--arch arm64 --arch x86_64)
@@ -97,7 +109,7 @@ strip_binary_if_enabled() {
   local before_bytes
   local after_bytes
   before_bytes="$(artifact_size_bytes "$path")"
-  strip -S -x "$path"
+  strip "${STRIP_ARGS[@]}" "$path"
   after_bytes="$(artifact_size_bytes "$path")"
   echo "$label stripped: $(format_bytes "$before_bytes") -> $(format_bytes "$after_bytes")"
 }

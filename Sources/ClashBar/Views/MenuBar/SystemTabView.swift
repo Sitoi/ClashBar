@@ -9,6 +9,7 @@ struct SystemTabView: TranslatingView {
     @Binding var showRemoteMachineManager: Bool
     let layout: SettingsLayout
     @FocusState private var focusedPort: ProxyPortKey?
+    @State private var hoveredPort: ProxyPortKey?
     @State private var isExceptionsExpanded = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -83,7 +84,13 @@ struct SystemTabView: TranslatingView {
                 .multilineTextAlignment(.trailing)
                 .padding(.horizontal, T.space8)
                 .frame(width: self.settingsPortFieldWidth, height: T.compactRowHeight)
-                .background(self.nativeBadgeFill, in: .rect(cornerRadius: T.cornerRadius))
+                .contentShape(Rectangle())
+                .background(
+                    self.focusedPort == key ? T.segmentFill : self.hoveredPort == key ? self.nativeBadgeFill : .clear,
+                    in: .rect(cornerRadius: T.cornerRadius))
+                .onHover {
+                    self.hoveredPort = self.nextHovered(current: self.hoveredPort, target: key, isHovering: $0)
+                }
                 .overlay {
                     if self.focusedPort == key {
                         RoundedRectangle(cornerRadius: T.cornerRadius)

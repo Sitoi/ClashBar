@@ -298,7 +298,6 @@ private struct RemoteMachineEditorView: TranslatingView {
                     .disabled(!self.isFormValid)
             }
             .padding(.top, T.space8)
-            .overlay(alignment: .top) { self.hairline }
         }
         .padding(.horizontal, T.space4)
         .onAppear {

@@ -8,132 +8,49 @@ struct MenuBarHeaderView: TranslatingView {
     @EnvironmentObject var remoteMachineStore: RemoteMachineStore
     @Binding var showRemoteMachineManager: Bool
     @Binding var isSwitchingMachine: Bool
+    @State var hoveredMode: CoreMode?
     @Environment(\.openURL) private var openURL
-
-    var headerLogoSize: CGFloat {
-        42
-    }
+    @Namespace var modeSelection
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var body: some View {
-        self.topHeader
-    }
-
-    var topHeader: some View {
-        HStack(alignment: .center, spacing: T.space8) {
-            HStack(alignment: .center, spacing: T.space8) {
-                Button {
-                    guard let url = URL(string: "https://github.com/Sitoi/ClashBar") else { return }
-                    self.openURL(url)
-                } label: {
-                    if let brandImage = BrandIcon.image {
-                        Image(nsImage: brandImage)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFit()
-                            .frame(width: self.headerLogoSize, height: self.headerLogoSize)
-                    } else {
-                        Image(systemName: "paperplane.fill")
-                            .renderingMode(.template)
-                            .symbolRenderingMode(.monochrome)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: self.headerLogoSize, height: self.headerLogoSize)
-                            .foregroundStyle(nativeAccent)
-                    }
-                }
-                .buttonStyle(.plain)
-                .help(self.tr("ui.action.open_project_homepage"))
-                .accessibilityLabel(self.tr("ui.action.open_project_homepage"))
-
-                VStack(alignment: .leading, spacing: T.space2) {
+        HStack(spacing: T.space6) {
+            self.brandButton.padding(.leading, T.space2)
+            HStack(alignment: .top, spacing: T.space4) {
+                VStack(alignment: .leading, spacing: T.space4) {
                     HStack(spacing: T.space6) {
                         Text("ClashBar")
-                            .font(.app(size: T.FontSize.title2, weight: .semibold))
-                            .foregroundStyle(nativePrimaryLabel)
+                            .font(.system(size: 19, weight: .bold, design: .rounded))
+                            .foregroundStyle(self.nativePrimaryLabel)
+                            .fixedSize()
                         if !self.appViewModel.needsRemoteMachine {
                             self.runtimeStatus
                         }
                     }
+                    .frame(height: T.listActionSize)
 
-                    HStack(spacing: T.space6) {
+                    HStack(spacing: T.space4) {
                         self.headerConnectionControl
-                        if !self.appViewModel.needsRemoteMachine { self.headerControllerWebUIButton }
                         if self.appViewModel.isExternalControllerWildcardIPv4 {
                             self.headerControllerWarningIcon
                         }
+                        if !self.appViewModel.needsRemoteMachine { self.headerControllerWebUIButton }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(spacing: T.space4) {
+                    self.headerActions
+                    if !self.appViewModel.needsRemoteMachine {
+                        self.modeSwitcher
+                    }
+                }
+                .fixedSize()
             }
-
-            Spacer(minLength: T.space6)
-
-            HStack(spacing: T.space4) {
-                self.compactTopIcon(
-                    self.appViewModel.isPinned ? "pin.fill" : "pin",
-                    label: self.appViewModel.isPinned ? self.tr("ui.action.unpin") : self.tr("ui.action.pin"),
-                    toneOverride: self.nativeAccent,
-                    selected: self.appViewModel.isPinned)
-                {
-                    self.appViewModel.togglePinned()
-                }
-
-                if self.appViewModel.showsDashboard {
-                    self.compactTopIcon("server.rack", label: self.tr("ui.machine.manage"), toneOverride: nativeInfo) {
-                        self.showRemoteMachineManager = true
-                    }
-                    .disabled(!self.appViewModel.canSwitchMachine)
-                    if self.appViewModel.isRemoteTarget {
-                        ForEach(RemoteCoreAction.allCases, id: \.self) { action in
-                            self.compactTopIcon(
-                                action.symbol,
-                                label: self.tr(action.titleKey),
-                                toneOverride: action == .restart ? self.nativeWarning : self.nativeInfo,
-                                isLoading: self.appViewModel.coreActionState == action.processingState)
-                            {
-                                self.appViewModel.requestRemoteCoreAction(action)
-                            }
-                            .disabled(!self.appViewModel.canPerformRemoteCoreAction)
-                        }
-                    }
-                } else {
-                    if self.appViewModel.isRuntimeRunning || self.appViewModel.coreActionState == .restarting {
-                        self.compactTopIcon(
-                            "arrow.clockwise",
-                            label: self.tr("app.primary.restart"),
-                            toneOverride: self.nativeInfo,
-                            isLoading: self.appViewModel.coreActionState == .restarting)
-                        {
-                            await self.appViewModel.performPrimaryCoreAction()
-                        }
-                        .disabled(!self.appViewModel.isPrimaryCoreActionEnabled)
-                    }
-
-                    let running = self.appViewModel.isRuntimeRunning
-                    let action = self.appViewModel.coreActionState
-                    self.compactTopIcon(
-                        running ? "stop.circle" : "play.circle",
-                        label: self.tr(running ? "ui.action.stop" : "app.primary.start"),
-                        toneOverride: running ? self.nativeWarning : self.nativePositive,
-                        isLoading: action == .starting || action == .stopping)
-                    {
-                        if running {
-                            await self.appViewModel.stopCore()
-                        } else {
-                            await self.appViewModel.startCore(trigger: .manual)
-                        }
-                    }
-                    .disabled(self.appViewModel.isCoreActionProcessing)
-                }
-
-                self.nativeSeparator.frame(width: T.stroke, height: 12).padding(.horizontal, T.space2)
-                self.compactTopIcon("power", label: self.tr("ui.action.quit"), warning: true) {
-                    await self.appViewModel.quitApp()
-                }
-            }
-            .fixedSize()
         }
         .padding(.trailing, T.space4)
-        .padding(.vertical, T.space8)
+        .padding(.top, T.space8)
+        .padding(.bottom, T.space4)
         .sheet(isPresented: self.$showRemoteMachineManager) {
             RemoteMachineManagerView(
                 store: self.remoteMachineStore,
@@ -148,24 +65,122 @@ struct MenuBarHeaderView: TranslatingView {
         }
     }
 
+    private var brandButton: some View {
+        Button {
+            guard let url = URL(string: "https://github.com/Sitoi/ClashBar") else { return }
+            self.openURL(url)
+        } label: {
+            if let brandImage = BrandIcon.image {
+                Image(nsImage: brandImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 72, height: 72)
+                    // Align the artwork, excluding the icon’s transparent margins.
+                    .padding(-T.space8)
+            } else {
+                Image(systemName: "paperplane.fill")
+                    .renderingMode(.template)
+                    .symbolRenderingMode(.monochrome)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 56, height: 56)
+                    .foregroundStyle(nativeAccent)
+            }
+        }
+        .buttonStyle(.plain)
+        .help(self.tr("ui.action.open_project_homepage"))
+        .accessibilityLabel(self.tr("ui.action.open_project_homepage"))
+    }
+
+    private var headerActions: some View {
+        HStack(spacing: 0) {
+            self.compactTopIcon(
+                self.appViewModel.isPinned ? "pin.fill" : "pin",
+                label: self.appViewModel.isPinned ? self.tr("ui.action.unpin") : self.tr("ui.action.pin"),
+                toneOverride: self.nativeAccent,
+                selected: self.appViewModel.isPinned)
+            {
+                self.appViewModel.togglePinned()
+            }
+            Spacer(minLength: T.space4)
+
+            if self.appViewModel.showsDashboard {
+                self.compactTopIcon("server.rack", label: self.tr("ui.machine.manage"), toneOverride: nativeInfo) {
+                    self.showRemoteMachineManager = true
+                }
+                .disabled(!self.appViewModel.canSwitchMachine)
+                if self.appViewModel.isRemoteTarget {
+                    ForEach(RemoteCoreAction.allCases, id: \.self) { action in
+                        Spacer(minLength: T.space4)
+                        self.compactTopIcon(
+                            action.symbol,
+                            label: self.tr(action.titleKey),
+                            toneOverride: action == .restart ? self.nativeWarning : self.nativeInfo,
+                            isLoading: self.appViewModel.coreActionState == action.processingState)
+                        {
+                            self.appViewModel.requestRemoteCoreAction(action)
+                        }
+                        .disabled(!self.appViewModel.canPerformRemoteCoreAction)
+                    }
+                }
+            } else {
+                if self.appViewModel.isRuntimeRunning || self.appViewModel.coreActionState == .restarting {
+                    self.compactTopIcon(
+                        "arrow.clockwise",
+                        label: self.tr("app.primary.restart"),
+                        toneOverride: self.nativeInfo,
+                        isLoading: self.appViewModel.coreActionState == .restarting)
+                    {
+                        await self.appViewModel.performPrimaryCoreAction()
+                    }
+                    .disabled(!self.appViewModel.isPrimaryCoreActionEnabled)
+                    Spacer(minLength: T.space4)
+                }
+
+                let running = self.appViewModel.isRuntimeRunning
+                let action = self.appViewModel.coreActionState
+                self.compactTopIcon(
+                    running ? "stop.circle" : "play.circle",
+                    label: self.tr(running ? "ui.action.stop" : "app.primary.start"),
+                    toneOverride: running ? self.nativeWarning : self.nativePositive,
+                    isLoading: action == .starting || action == .stopping)
+                {
+                    if running {
+                        await self.appViewModel.stopCore()
+                    } else {
+                        await self.appViewModel.startCore(trigger: .manual)
+                    }
+                }
+                .disabled(self.appViewModel.isCoreActionProcessing)
+            }
+
+            Spacer(minLength: T.space4)
+            self.compactTopIcon("power", label: self.tr("ui.action.quit"), warning: true) {
+                await self.appViewModel.quitApp()
+            }
+        }
+    }
+
     var headerConnectionControl: some View {
         AttachedPopoverMenu(
             expandAnchor: false,
             onWillPresent: {
                 self.remoteMachineStore.checkAllConnectivity()
             },
-            label: { _ in
-                HStack(spacing: T.space6) {
+            label: { hovered in
+                HStack(spacing: T.space4) {
                     Text(self.headerConnectionDisplayText)
                         .font(.app(size: T.FontSize.caption))
-                        .foregroundStyle(nativeSecondaryLabel)
                         .lineLimit(1)
+                        .minimumScaleFactor(T.minimumScale)
                         .truncationMode(.middle)
-
-                    Image(systemName: "chevron.up.chevron.down")
+                    Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(nativeTertiaryLabel)
+                        .accessibilityHidden(true)
                 }
+                .foregroundStyle(hovered ? self.nativePrimaryLabel : self.nativeSecondaryLabel)
+                .frame(height: T.controlRowHeight)
                 .contentShape(Rectangle())
             },
             content: self.machineMenuContent)
@@ -188,7 +203,7 @@ struct MenuBarHeaderView: TranslatingView {
             Image(systemName: "safari")
                 .font(.app(size: T.FontSize.callout, weight: .medium))
                 .foregroundStyle(self.nativeSecondaryLabel)
-                .frame(width: T.rowIconWidth, height: 16)
+                .frame(width: 18, height: T.controlRowHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -282,17 +297,21 @@ struct MenuBarHeaderView: TranslatingView {
         case .failed: "ui.header.status.failed"
         case .stopped: "ui.header.status.stopped"
         }
-        return HStack(spacing: T.space4) {
+        return HStack(spacing: T.space6) {
             if self.isSwitchingMachine || self.appViewModel.modeSwitchInFlight {
                 ProgressView().controlSize(.mini)
             } else {
-                Circle().fill(self.statusColor).frame(width: T.space6, height: T.space6)
+                Circle().fill(self.statusColor)
+                    .frame(width: T.space6, height: T.space6)
+                    .background(self.statusColor.opacity(0.13), in: Circle().inset(by: -2))
             }
             Text(self.tr(key))
                 .font(.app(size: T.FontSize.caption, weight: .medium))
-                .foregroundStyle(self.nativePrimaryLabel)
+                .foregroundStyle(self.nativeSecondaryLabel)
                 .lineLimit(1)
+                .minimumScaleFactor(T.minimumScale)
         }
+        .padding(.leading, self.language == .en ? 0 : T.space4)
         .accessibilityElement(children: .combine)
     }
 }

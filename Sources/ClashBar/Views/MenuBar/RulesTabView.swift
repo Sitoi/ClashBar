@@ -45,7 +45,6 @@ struct RulesTabView: TranslatingView {
                 }
                 .padding(.horizontal, T.space4)
                 .padding(.vertical, T.space4)
-                .overlay(alignment: .bottom) { self.hairline.padding(.horizontal, T.space4) }
 
                 self.tabResults(
                     isEmpty: visibleRules.isEmpty,
@@ -133,19 +132,17 @@ struct RulesTabView: TranslatingView {
     }
 
     func flatRulesList(visibleRules: [RuleItem], providerLookup: [String: ProviderDetail]) -> some View {
-        LazyVStack(spacing: 0) {
+        LazyVStack(spacing: T.space2) {
             ForEach(visibleRules.indices, id: \.self) { index in
                 self.rulesRow(rule: visibleRules[index], rowKey: "\(index)", providerLookup: providerLookup)
-                    .overlay(alignment: .bottom) { self.rowSeparator }
             }
         }
     }
 
     func groupedRulesList(groups: [RuleGroup], providerLookup: [String: ProviderDetail]) -> some View {
-        LazyVStack(spacing: 0) {
+        LazyVStack(spacing: T.space2) {
             ForEach(groups) { group in
                 self.policyGroupHeader(group)
-                    .overlay(alignment: .bottom) { self.rowSeparator }
 
                 if self.expandedPolicies.contains(group.policy) {
                     ForEach(group.rules.indices, id: \.self) { index in
@@ -154,7 +151,6 @@ struct RulesTabView: TranslatingView {
                             rowKey: "\(group.policy)#\(index)",
                             providerLookup: providerLookup,
                             showsPolicy: false)
-                            .overlay(alignment: .bottom) { self.rowSeparator }
                     }
                 }
             }

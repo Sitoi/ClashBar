@@ -16,13 +16,6 @@ struct TrafficSparklineView: View {
             let baseline = size.height - inset
             let endX = size.width - inset
             let step = endX / CGFloat(max(1, self.capacity - 1))
-            var grid = Path()
-            for fraction in [0.25, 0.5, 0.75] {
-                let y = baseline - (baseline - inset) * fraction
-                grid.move(to: CGPoint(x: 0, y: y))
-                grid.addLine(to: CGPoint(x: endX, y: y))
-            }
-            context.stroke(grid, with: .color(T.primaryLabel.opacity(0.07)), lineWidth: T.stroke)
             let uploadDash: [CGFloat] = self.differentiateWithoutColor ? [4, 3] : []
             for (values, color, dash) in [
                 (self.downValues, T.downloadColor, []),
@@ -131,9 +124,7 @@ struct TrafficOverviewView: TranslatingView {
                 Image(systemName: symbol)
                     .font(.system(size: T.FontSize.caption, weight: .bold))
                     .foregroundStyle(color)
-                    .frame(width: 18, height: 18)
-                    .background(color.opacity(0.14), in: Circle())
-                    .frame(width: T.rowIconWidth)
+                    .frame(width: T.rowIconWidth, height: 18)
                     .accessibilityHidden(true)
                 Text(title).font(.app(size: T.FontSize.callout, weight: .semibold))
                 Spacer(minLength: 0)
