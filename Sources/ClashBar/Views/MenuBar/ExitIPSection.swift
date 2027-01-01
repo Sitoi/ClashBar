@@ -73,7 +73,7 @@ struct ExitIPSection: TranslatingView {
 
     private func header(sites: [String], urls: [URL], route: ExitIPStore.Route) -> some View {
         self.menuSectionHeader(self.tr("ui.exit.title"), symbol: "globe.asia.australia", count: String(urls.count)) {
-            HStack(spacing: T.space2) {
+            HStack(spacing: T.space4) {
                 if !route.proxy && !route.tun || route.mode == .direct {
                     Text(self.tr("ui.exit.direct"))
                         .font(.app(size: T.FontSize.caption))
@@ -126,7 +126,7 @@ struct ExitIPSection: TranslatingView {
                 .font(.app(size: T.FontSize.caption, weight: .medium))
                 .foregroundStyle(self.nativeSecondaryLabel)
                 .lineLimit(1)
-            HStack(spacing: T.space2) {
+            HStack(spacing: T.space4) {
                 if let samples = check?.samples, !samples.isEmpty {
                     self.delayBadge(samples, showHistory: self.showLatencyHistory, hint: self.tr("ui.exit.latency"))
                 }

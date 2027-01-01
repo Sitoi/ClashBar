@@ -22,15 +22,26 @@ extension MenuBarRootView {
     }
 
     private var topTabs: some View {
-        HStack(spacing: T.space2) {
-            ForEach(self.appViewModel.availableTabs, id: \.self) { tab in
+        let tabs = self.appViewModel.availableTabs
+        return HStack(spacing: T.space2) {
+            ForEach(tabs, id: \.self) { tab in
                 let selected = self.appViewModel.activeMenuTab == tab
+                let alignment: Alignment = if tabs.count <= 2 {
+                    .center
+                } else if tab == tabs.first {
+                    .leading
+                } else if tab == tabs.last {
+                    .trailing
+                } else {
+                    .center
+                }
                 Button {
                     guard !selected else { return }
                     self.appViewModel.setActiveMenuTab(tab)
                 } label: {
-                    HStack(spacing: T.space4) {
+                    HStack(spacing: self.language == .en ? T.space4 : T.space8) {
                         Image(systemName: tab.symbolName)
+                            .frame(width: self.language == .en ? T.space16 : T.rowIconWidth)
                             .accessibilityHidden(true)
                         Text(self.tr(tab.titleKey))
                             .lineLimit(1)
@@ -38,7 +49,6 @@ extension MenuBarRootView {
                     }
                     .font(.app(size: T.FontSize.callout, weight: selected ? .semibold : .medium))
                     .foregroundStyle(selected ? self.nativeAccent : self.nativeSecondaryLabel)
-                    .frame(minWidth: tab == .connections && self.language == .en ? 96 : nil, maxWidth: .infinity)
                     .frame(height: 32)
                     .overlay(alignment: .bottom) {
                         if selected {
@@ -46,6 +56,10 @@ extension MenuBarRootView {
                                 .frame(width: T.space16, height: T.space2)
                         }
                     }
+                    .frame(
+                        minWidth: self.language == .en ? self.englishTabWidth(tab) : nil,
+                        maxWidth: .infinity,
+                        alignment: alignment)
                     .background(self.nativeHoverRowBackground(!selected && self.hoveredTab == tab))
                     .contentShape(Rectangle())
                 }
@@ -61,6 +75,14 @@ extension MenuBarRootView {
         .animation(
             self.reduceMotion ? nil : .easeOut(duration: T.AnimationDuration.quick),
             value: self.appViewModel.activeMenuTab)
+    }
+
+    private func englishTabWidth(_ tab: RootTab) -> CGFloat? {
+        switch tab {
+        case .connections: 96
+        case .system: 72
+        default: nil
+        }
     }
 }
 

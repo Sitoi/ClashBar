@@ -62,13 +62,19 @@ struct LogsTabView: TranslatingView {
                 selection: self.$viewModel.selectedLevels,
                 title: { self.tr($0.titleKey) },
                 toggle: self.viewModel.toggleLevel)
-            self.coreLogLevelMenu
-                .buttonStyle(.borderless)
-                .frame(width: T.listAccessoryWidth, alignment: .leading)
+            self.filterMenu(
+                title: self.appViewModel.stringValue(for: .logLevel).lowercased(),
+                symbol: nil,
+                isActive: false,
+                help: self.tr("ui.settings.log_level"))
+            {
+                self.coreLogLevelPicker.pickerStyle(.inline)
+            }
         } actions: {
             self.compactTopIcon(
                 "doc.on.doc",
                 label: self.tr("ui.action.copy_all_logs"),
+                fontSize: T.FontSize.callout,
                 toneOverride: T.accent)
             {
                 self.appViewModel.copyAllLogs()
@@ -79,7 +85,8 @@ struct LogsTabView: TranslatingView {
                 "trash",
                 label: self.tr("ui.action.clear_all_logs"),
                 role: .destructive,
-                warning: true)
+                warning: true,
+                fontSize: T.FontSize.callout)
             {
                 self.appViewModel.clearAllLogs()
             }
@@ -100,7 +107,7 @@ struct LogsTabView: TranslatingView {
         let summary = labels.first.map { labels.count > 1 ? "\($0) +\(labels.count - 1)" : $0 } ?? allTitle
         return self.filterMenu(
             title: summary,
-            symbol: labels.count > 1 ? nil : symbol,
+            symbol: symbol,
             isActive: !selected.isEmpty,
             help: labels.isEmpty ? allTitle : labels.joined(separator: ", "))
         {
@@ -151,6 +158,7 @@ struct LogsTabView: TranslatingView {
                         .foregroundStyle(nativeSecondaryLabel)
                         .lineLimit(1)
                 }
+                .frame(height: T.space16)
 
                 Text(parsed.mainText)
                     .font(.app(size: T.FontSize.callout))

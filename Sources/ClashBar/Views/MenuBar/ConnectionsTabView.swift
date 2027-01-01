@@ -31,7 +31,7 @@ struct ConnectionsTabView: TranslatingView {
                     : "ui.empty.connections.no_match"),
                 symbol: "link")
             {
-                LazyVStack(spacing: T.space2) {
+                LazyVStack(spacing: T.space4) {
                     ForEach(connections) { conn in
                         self.connectionRow(conn)
                     }
@@ -91,7 +91,8 @@ struct ConnectionsTabView: TranslatingView {
             self.compactTopIcon(
                 "xmark.circle",
                 label: self.tr("ui.action.close_all"),
-                warning: true)
+                warning: true,
+                fontSize: T.FontSize.callout)
             {
                 await self.appViewModel.closeAllConnections()
             }
@@ -145,7 +146,7 @@ struct ConnectionsTabView: TranslatingView {
             VStack(alignment: .leading, spacing: T.space2) {
                 self.connectionRowTopLine(host: hostText, rule: parsedRule?.type, payload: rulePayload)
                 self.connectionRowMetrics(time: timeText, network: networkType, up: upText, down: downText)
-                HStack(spacing: T.space6) {
+                HStack(spacing: T.space8) {
                     self.connectionsChainsLine(parts: self.connectionChainsParts(conn.chains))
                     self.connectionRowCloseButton(id: conn.id, hovered: hovered)
                 }
@@ -161,7 +162,7 @@ struct ConnectionsTabView: TranslatingView {
     }
 
     private func connectionRowTopLine(host: String, rule: String?, payload: String?) -> some View {
-        HStack(spacing: T.space6) {
+        HStack(spacing: T.space8) {
             Text(host)
                 .font(.app(size: T.FontSize.body, weight: .semibold))
                 .foregroundStyle(nativePrimaryLabel)

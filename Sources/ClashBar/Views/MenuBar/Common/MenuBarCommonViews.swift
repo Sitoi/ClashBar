@@ -69,6 +69,13 @@ extension TranslatingView {
     }
 
     var coreLogLevelMenu: some View {
+        self.coreLogLevelPicker
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .help(self.tr("ui.settings.log_level"))
+    }
+
+    var coreLogLevelPicker: some View {
         let selection = Binding(
             get: { self.appViewModel.stringValue(for: .logLevel).lowercased() },
             set: { level in
@@ -81,9 +88,6 @@ extension TranslatingView {
             }
         }
         .labelsHidden()
-        .pickerStyle(.menu)
-        .controlSize(.small)
-        .help(self.tr("ui.settings.log_level"))
     }
 
     var statusColor: Color {
@@ -292,6 +296,7 @@ extension View {
         role: ButtonRole? = nil,
         warning: Bool = false,
         size: CGFloat = T.listActionSize,
+        fontSize: CGFloat = T.FontSize.body,
         toneOverride: Color? = nil,
         selected: Bool = false,
         isLoading: Bool = false,
@@ -313,6 +318,7 @@ extension View {
             role: role,
             isLoading: isLoading,
             size: size,
+            fontSize: fontSize,
             selected: selected,
             action: action)
     }

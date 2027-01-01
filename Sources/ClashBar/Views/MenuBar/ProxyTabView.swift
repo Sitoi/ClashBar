@@ -365,7 +365,7 @@ struct ProxyTabView: TranslatingView {
                 },
                 label: { hovered in
                     self.controlRow(self.tr("ui.quick.switch_config"), symbol: "doc.text") {
-                        HStack(spacing: T.space2) {
+                        HStack(spacing: T.space4) {
                             Text(configLabel)
                                 .font(.app(size: T.FontSize.callout))
                                 .lineLimit(1)
@@ -388,7 +388,7 @@ struct ProxyTabView: TranslatingView {
             self.systemProxyQuickToggleRow
             self.tunModeQuickToggleRow
             self.controlRow(self.tr("ui.quick.copy_terminal"), symbol: "terminal") {
-                HStack(spacing: T.space2) {
+                HStack(spacing: T.space4) {
                     self.proxyCommandActionButton(
                         title: self.appViewModel.localProxyCommandHostDisplay(),
                         target: .local,

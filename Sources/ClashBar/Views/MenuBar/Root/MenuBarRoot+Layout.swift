@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SettingsLayout {
     static let rowHeight = MenuBarLayoutTokens.controlRowHeight
-    static let portSpacing = MenuBarLayoutTokens.space2
     static let sectionSpacing = MenuBarLayoutTokens.sectionSpacing
 
     static let coreToggles: [(setting: AppViewModel.EditableCoreSetting, titleKey: String, symbol: String)] = [
@@ -24,7 +23,6 @@ struct SettingsLayout {
         return CGFloat(sections) * MenuBarLayoutTokens.sectionHeaderHeight
             + CGFloat(sections - 1) * Self.sectionSpacing
             + CGFloat(preferences + coreSettings + ports + maintenance) * Self.rowHeight
-            + CGFloat(max(0, ports - 1)) * Self.portSpacing
     }
 }
 

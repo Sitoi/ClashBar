@@ -52,16 +52,15 @@ extension View {
                 HStack(spacing: T.space4) { actions() }
                     .frame(width: T.listActionWidth, alignment: .trailing)
             }
-            HStack(spacing: T.space4) {
+            HStack(spacing: T.space8) {
                 filters()
-                Spacer(minLength: 0)
                 self.fractionSummaryBadge(current: counts.current, total: counts.total)
-                    .frame(width: T.listCountWidth, alignment: .trailing)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .frame(height: T.listActionSize)
         }
         .padding(.horizontal, T.space4)
-        .padding(.top, T.space2)
+        .padding(.vertical, T.space2)
     }
 
     func filterMenu(
@@ -74,13 +73,36 @@ extension View {
         Menu {
             content()
         } label: {
-            if let symbol {
-                Label(title, systemImage: symbol)
-            } else {
+            HStack(spacing: T.space4) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.app(size: T.FontSize.callout, weight: .medium))
+                        .frame(width: T.rowIconWidth)
+                        .padding(.trailing, T.space4)
+                        .accessibilityHidden(true)
+                }
                 Text(title)
+                    .font(.app(size: T.FontSize.caption, weight: .medium))
+                    .foregroundStyle(T.primaryLabel)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .minimumScaleFactor(T.minimumScale)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .frame(width: T.space12)
+                    .accessibilityHidden(true)
             }
+            .foregroundStyle(isActive ? T.accent : T.secondaryLabel)
+            .frame(width: symbol == nil ? T.listAccessoryWidth : T.listFilterWidth, height: T.listActionSize)
+            .contentShape(Rectangle())
         }
-        .modifier(FilterMenuStyle(title: title, isActive: isActive, help: help))
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .accessibilityLabel(help)
+        .accessibilityValue(title)
+        .help(title == help ? title : "\(help) · \(title)")
     }
 
     func filterMenuItem(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -127,24 +149,6 @@ extension View {
     }
 }
 
-private struct FilterMenuStyle: ViewModifier {
-    let title: String
-    let isActive: Bool
-    let help: String
-
-    func body(content: Content) -> some View {
-        content
-            .menuStyle(.borderlessButton)
-            .controlSize(.small)
-            .menuIndicator(.visible)
-            .frame(width: T.listFilterWidth, height: T.listActionSize, alignment: .leading)
-            .foregroundStyle(self.isActive ? T.accent : T.primaryLabel)
-            .accessibilityLabel(self.help)
-            .accessibilityValue(self.title)
-            .help(self.title == self.help ? self.title : "\(self.help) · \(self.title)")
-    }
-}
-
 private struct MenuSearchField: NSViewRepresentable {
     let placeholder: String
     @Binding var text: String
@@ -153,8 +157,20 @@ private struct MenuSearchField: NSViewRepresentable {
         Coordinator(text: self.$text)
     }
 
+    private final class AlignedSearchField: NSSearchField {
+        override var searchTextBounds: NSRect {
+            var rect = super.searchTextBounds
+            let cancel = self.cancelButtonBounds
+            if !cancel.isEmpty {
+                rect.size.width = max(0, min(rect.width, cancel.minX - T.space6 - rect.minX))
+            }
+            let offset = max(0, T.rowTextOffset - rect.minX)
+            return rect.divided(atDistance: offset, from: .minXEdge).remainder
+        }
+    }
+
     func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
+        let field = AlignedSearchField()
         field.isBezeled = false
         field.drawsBackground = false
         field.font = .systemFont(ofSize: T.FontSize.callout)

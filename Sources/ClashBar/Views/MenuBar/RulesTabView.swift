@@ -12,8 +12,8 @@ struct RulesTabView: TranslatingView {
     @State private var hoveredGroupPolicy: String?
     @State private var expandedPolicies: Set<String> = []
 
-    private let targetWidth: CGFloat = 156
-    private let policyWidth: CGFloat = 92
+    private let targetWidth = T.contentWidth / 2 - T.rowTextOffset
+    private let policyWidth: CGFloat = 94
 
     var body: some View {
         let output = self.viewModel.output
@@ -123,6 +123,7 @@ struct RulesTabView: TranslatingView {
         return self.compactTopIcon(
             grouped ? "rectangle.3.group.fill" : "list.bullet",
             label: self.tr("ui.rules.group.toggle"),
+            fontSize: T.FontSize.callout,
             toneOverride: T.accent,
             selected: grouped)
         {
@@ -216,7 +217,7 @@ struct RulesTabView: TranslatingView {
         }
         .lineLimit(1)
         .minimumScaleFactor(T.minimumScale)
-        .frame(width: T.listAccessoryWidth)
+        .frame(width: T.listAccessoryWidth, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title) \(value)")
         .help("\(title) \(value)")
@@ -226,6 +227,7 @@ struct RulesTabView: TranslatingView {
         self.compactTopIcon(
             "arrow.clockwise",
             label: self.tr("ui.action.refresh"),
+            fontSize: T.FontSize.callout,
             toneOverride: T.accent,
             isLoading: self.proxyStore.isRuleProvidersRefreshing)
         {

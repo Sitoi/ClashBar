@@ -82,7 +82,7 @@ struct SystemTabView: TranslatingView {
                 .foregroundStyle(text.wrappedValue == "0" && self.focusedPort != key
                     ? self.nativeSecondaryLabel : self.nativePrimaryLabel)
                 .multilineTextAlignment(.trailing)
-                .padding(.horizontal, T.space8)
+                .padding(.horizontal, T.space4)
                 .frame(width: self.settingsPortFieldWidth, height: T.compactRowHeight)
                 .contentShape(Rectangle())
                 .background(
@@ -98,6 +98,7 @@ struct SystemTabView: TranslatingView {
                             .allowsHitTesting(false)
                     }
                 }
+                .padding(.trailing, -T.space4)
                 .onSubmit {
                     Task {
                         guard target == self.remoteMachineStore.activeTarget else { return }
@@ -375,7 +376,7 @@ struct SystemTabView: TranslatingView {
                         self.tr("ui.section.proxy_ports"),
                         symbol: "point.3.connected.trianglepath.dotted")
 
-                    VStack(alignment: .leading, spacing: SettingsLayout.portSpacing) {
+                    VStack(alignment: .leading, spacing: 0) {
                         ForEach(proxyPortFields, id: \.titleKey) { item in
                             self.settingsPortFieldRow(
                                 self.tr(item.titleKey),

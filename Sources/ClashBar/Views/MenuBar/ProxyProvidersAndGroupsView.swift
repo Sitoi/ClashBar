@@ -68,11 +68,12 @@ extension ProxyTabView {
         let hasSubscription = detail?.subscriptionInfo != nil
 
         return VStack(alignment: .leading, spacing: T.space2) {
-            HStack(alignment: .center, spacing: T.space8) {
+            HStack(alignment: .center, spacing: T.space4) {
                 Image(systemName: "shippingbox")
                     .font(.app(size: T.FontSize.callout, weight: .medium))
                     .foregroundStyle(self.nativeSecondaryLabel)
                     .frame(width: T.rowIconWidth)
+                    .padding(.trailing, T.space4)
                 HStack(alignment: .center, spacing: T.space4) {
                     HStack(alignment: .center, spacing: T.space4) {
                         Text(name)
@@ -272,7 +273,7 @@ extension ProxyTabView {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .help(currentNode)
 
-                HStack(spacing: T.space2) {
+                HStack(spacing: T.space4) {
                     self.delayBadge(delaySamples, showHistory: self.showLatencyHistory)
                     self.providerActionButton(
                         .healthcheck,
