@@ -136,8 +136,7 @@ struct AttachedMenuSurface<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             self.content
         }
-        .padding(.horizontal, T.panelInset)
-        .padding(.vertical, T.space6)
+        .padding(T.panelInset)
         .frame(
             minWidth: self.width ?? 168,
             idealWidth: self.width,
@@ -208,7 +207,7 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: T.space4) {
+        HStack(spacing: T.space8) {
             if self.isEnabled, let action {
                 Button(action: action) { self.rowLabel }
                     .buttonStyle(.plain)
@@ -227,7 +226,7 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
     }
 
     private var rowLabel: some View {
-        HStack(spacing: T.space6) {
+        HStack(spacing: T.space8) {
             Image(systemName: self.selected ? "checkmark" : self.leadingSymbol ?? "checkmark")
                 .font(.app(size: T.FontSize.callout, weight: self.selected ? .bold : .medium))
                 .symbolRenderingMode(.monochrome)
@@ -238,9 +237,9 @@ struct AttachedPopoverMenuItem<Status: View, Control: View>: View {
 
             VStack(alignment: .leading, spacing: T.space2) {
                 Text(self.title)
-                    .font(.app(size: T.FontSize.body, weight: self.selected ? .semibold : .regular))
+                    .font(.app(size: T.FontSize.callout, weight: self.selected ? .semibold : .medium))
                     .foregroundStyle(self.selected || self.canSelect ? self.nativePrimaryLabel : T.detailLabel)
-                    .minimumScaleFactor(T.FontSize.callout / T.FontSize.body)
+                    .minimumScaleFactor(T.FontSize.caption / T.FontSize.callout)
                 if let subtitle {
                     Text(subtitle)
                         .font(.app(size: T.FontSize.caption))

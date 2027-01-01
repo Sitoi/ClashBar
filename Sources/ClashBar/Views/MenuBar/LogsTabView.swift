@@ -20,7 +20,7 @@ struct LogsTabView: TranslatingView {
                 message: self.tr(self.logsStore.errorLogs.isEmpty ? "ui.empty.logs" : "ui.empty.logs.no_match"),
                 symbol: "doc.text")
             {
-                LazyVStack(alignment: .leading, spacing: T.space2) {
+                LazyVStack(alignment: .leading, spacing: T.space4) {
                     ForEach(logs) { log in
                         self.logEntryRow(log)
                             .menuRowPadding(vertical: T.space4)
@@ -123,23 +123,23 @@ struct LogsTabView: TranslatingView {
         let timestamp = ValueFormatter.dateTime(log.timestamp)
         let today = Calendar.current.isDateInToday(log.timestamp)
 
-        return HStack(alignment: .top, spacing: T.space6) {
+        return HStack(alignment: .top, spacing: T.space8) {
             Image(systemName: symbol)
                 .font(.app(size: T.FontSize.caption, weight: .semibold))
                 .foregroundStyle(tone)
                 .accessibilityLabel(self.tr(level.titleKey))
-                .frame(width: T.rowIconWidth, height: 14)
+                .frame(width: T.rowIconWidth, height: T.space16)
 
             VStack(alignment: .leading, spacing: T.space2) {
-                HStack(spacing: T.space4) {
+                HStack(alignment: .firstTextBaseline, spacing: T.space4) {
                     Text(self.logSourceLabel(log.source))
                         .font(.app(size: T.FontSize.caption, weight: .semibold))
                         .foregroundStyle(level == .info ? nativeSecondaryLabel : nativePrimaryLabel)
 
                     if let protocolTag = parsed.protocolTag {
                         self.logMetadataSeparator
-                        Text(protocolTag)
-                            .font(.app(size: T.FontSize.caption, weight: .semibold))
+                        Text(protocolTag.dropFirst().dropLast())
+                            .font(.app(size: T.FontSize.caption, weight: .medium))
                             .foregroundStyle(T.categoryColor)
                     }
 
@@ -163,7 +163,7 @@ struct LogsTabView: TranslatingView {
                         .foregroundStyle(nativeSecondaryLabel)
                         .lineLimit(2)
                         .help(detailText)
-                        .padding(.leading, T.space6)
+                        .padding(.leading, T.space8)
                         .overlay(alignment: .leading) {
                             Rectangle()
                                 .fill(tone.opacity(T.Opacity.tint))

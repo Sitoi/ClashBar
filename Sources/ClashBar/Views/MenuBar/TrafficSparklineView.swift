@@ -16,6 +16,15 @@ struct TrafficSparklineView: View {
             let baseline = size.height - inset
             let endX = size.width - inset
             let step = endX / CGFloat(max(1, self.capacity - 1))
+            var guides = Path()
+            for y in [size.height / 3, 2 * size.height / 3] {
+                guides.move(to: CGPoint(x: 0, y: y))
+                guides.addLine(to: CGPoint(x: endX, y: y))
+            }
+            context.stroke(
+                guides,
+                with: .color(T.secondaryLabel.opacity(0.32)),
+                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [0, T.space8]))
             let uploadDash: [CGFloat] = self.differentiateWithoutColor ? [4, 3] : []
             for (values, color, dash) in [
                 (self.downValues, T.downloadColor, []),
@@ -68,7 +77,7 @@ struct TrafficOverviewView: TranslatingView {
 
     var body: some View {
         VStack(spacing: T.space4) {
-            HStack(spacing: 2 * T.sectionSpacing) {
+            HStack(spacing: T.space16) {
                 self.metric(
                     title: self.tr("ui.traffic.download"),
                     symbol: "arrow.down",
@@ -86,9 +95,9 @@ struct TrafficOverviewView: TranslatingView {
                 upValues: self.trafficStore.trafficHistoryUp,
                 downValues: self.trafficStore.trafficHistoryDown,
                 capacity: self.appViewModel.historyMaxPoints)
-                .frame(height: 50)
+                .frame(height: 48)
                 .accessibilityHidden(true)
-            HStack(spacing: 2 * T.sectionSpacing) {
+            HStack(spacing: T.space16) {
                 self.stat(
                     symbol: "link",
                     title: self.tr("app.stream.label.connections"),
@@ -103,13 +112,13 @@ struct TrafficOverviewView: TranslatingView {
     }
 
     private func stat(symbol: String, title: String, value: String) -> some View {
-        HStack(spacing: T.space6) {
+        HStack(spacing: T.space8) {
             Image(systemName: symbol).frame(width: T.rowIconWidth)
             Text(title)
             Spacer(minLength: 0)
-            Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(self.nativePrimaryLabel)
+            Text(value).monospacedDigit().foregroundStyle(self.nativePrimaryLabel)
         }
-        .font(.app(size: T.FontSize.callout, weight: .medium))
+        .font(.app(size: T.FontSize.callout))
         .foregroundStyle(self.nativeSecondaryLabel)
         .lineLimit(1)
         .minimumScaleFactor(T.minimumScale)
@@ -120,23 +129,24 @@ struct TrafficOverviewView: TranslatingView {
     private func metric(title: String, symbol: String, color: Color, rate: Int64, total: Int64) -> some View {
         let speed = ValueFormatter.speed(rate)
         return VStack(alignment: .leading, spacing: T.space2) {
-            HStack(spacing: T.space6) {
+            HStack(spacing: T.space8) {
                 Image(systemName: symbol)
-                    .font(.system(size: T.FontSize.caption, weight: .bold))
+                    .font(.system(size: T.FontSize.callout, weight: .semibold))
                     .foregroundStyle(color)
                     .frame(width: T.rowIconWidth, height: 18)
                     .accessibilityHidden(true)
-                Text(title).font(.app(size: T.FontSize.callout, weight: .semibold))
+                Text(title).font(.app(size: T.FontSize.callout, weight: .medium))
+                    .foregroundStyle(self.nativeSecondaryLabel)
                 Spacer(minLength: 0)
                 Text(ValueFormatter.bytesCompact(total))
                     .font(.app(size: T.FontSize.caption).monospacedDigit())
                     .foregroundStyle(self.nativeSecondaryLabel)
             }
-            HStack(alignment: .firstTextBaseline, spacing: T.space4) {
+            HStack(alignment: .firstTextBaseline, spacing: T.space8) {
                 Text(speed.value)
-                    .font(.system(size: 25, weight: .medium, design: .rounded).monospacedDigit())
+                    .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
                 Text(speed.unit)
-                    .font(.app(size: T.FontSize.callout, weight: .medium))
+                    .font(.app(size: T.FontSize.caption, weight: .medium))
                     .foregroundStyle(self.nativeSecondaryLabel)
             }
         }

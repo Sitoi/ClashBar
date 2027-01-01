@@ -14,7 +14,7 @@ extension MenuBarRootView {
             {
                 self.settingsFeedback(feedback)
             } else {
-                HStack(spacing: T.space6) {
+                HStack(spacing: T.space8) {
                     self.footerInfo(
                         tr("ui.footer.core_mihomo", self.footerMihomoVersionText),
                         url: mihomoRepositoryURL,
@@ -49,7 +49,7 @@ extension MenuBarRootView {
     }
 
     func footerInfoLabel(_ text: String, iconSystemName: String?) -> some View {
-        HStack(spacing: T.space6) {
+        HStack(spacing: T.space8) {
             if let iconSystemName {
                 Image(systemName: iconSystemName)
                     .frame(width: T.rowIconWidth)
@@ -179,7 +179,7 @@ extension MenuBarRootView {
         case .warning: T.warningColor
         case .success: T.positiveColor
         }
-        return HStack(spacing: T.space6) {
+        return HStack(spacing: T.space8) {
             Image(systemName: feedback.symbol)
                 .foregroundStyle(tint)
                 .frame(width: T.rowIconWidth)

@@ -234,7 +234,7 @@ struct MenuBarHeaderView: TranslatingView {
 
         self.menuSectionHeader(
             self.tr("ui.machine.remote_label"),
-            symbol: "network",
+            symbol: "server.rack",
             count: String(self.remoteMachineStore.machines.count))
         {
             self.menuTextAction(self.tr("ui.machine.manage_short"), symbol: "slider.horizontal.3") {
@@ -244,7 +244,7 @@ struct MenuBarHeaderView: TranslatingView {
             .accessibilityLabel(self.tr("ui.machine.manage"))
             .help(self.tr("ui.machine.manage"))
         }
-        .padding(.top, self.appViewModel.isRemoteOnly ? 0 : T.space4)
+        .padding(.top, self.appViewModel.isRemoteOnly ? 0 : T.space8)
 
         if !self.remoteMachineStore.machines.isEmpty {
             MenuSelectionList(selection: self.remoteMachineStore.activeTargetID) {

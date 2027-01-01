@@ -102,6 +102,7 @@
 "ui.machine.field.port_hint" = "Use a port from 1 to 65535.";
 "ui.machine.field.name" = "Name";
 "ui.machine.field.host" = "Host";
+"ui.machine.field.host_hint" = "Enter the controller host or IP address to preview the URL.";
 "ui.machine.field.port" = "Port";
 "ui.machine.field.web_ui" = "WebUI folder";
 "ui.machine.field.web_ui_invalid" = "Enter a folder like xd or leave blank to auto-detect.";
@@ -119,6 +120,7 @@
 "ui.nodes.latency" = "Latency";
 "ui.nodes.latency_ms" = "Delay ms";
 "ui.quick.switch_config" = "Switch Config";
+"ui.quick.no_config" = "No config selected";
 "ui.quick.import_file" = "Import File";
 "ui.quick.import_url" = "Add URL";
 "ui.quick.ssid.auto_switch" = "Wi-Fi Auto Switch";
@@ -136,6 +138,7 @@
 "ui.exit.latency" = "HTTPS time to response headers, including connection setup";
 "ui.exit.privacy" = "With proxy or TUN on, sites are checked on first expansion and after node or profile changes. Direct mode requires manual checks. Results stay in memory. Sites may see your public IP on direct routes.";
 "ui.exit.direct_route" = "Direct";
+"ui.exit.pending" = "Not checked";
 "ui.exit.rejected" = "Blocked";
 "ui.exit.rejected_hint" = "The current policy is REJECT. The check was skipped and there is no exit IP.";
 "ui.exit.unsupported" = "No IP in response";
@@ -154,6 +157,7 @@
 "ui.quick.remote.filename_label" = "File Name";
 "ui.quick.remote.filename_placeholder" = "Leave empty to infer automatically";
 "ui.quick.remote.refreshing" = "Refreshing";
+"ui.quick.remote.no_history" = "No update history";
 "app.config.recovered" = "Previous configuration restored";
 "log.config.recovery_failed" = "Could not recover the configuration or save its snapshot: %@";
 "log.config.rejected_copy" = "Rejected configuration saved to %@";

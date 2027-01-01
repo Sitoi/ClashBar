@@ -12,8 +12,8 @@ struct RulesTabView: TranslatingView {
     @State private var hoveredGroupPolicy: String?
     @State private var expandedPolicies: Set<String> = []
 
-    private let targetWidth: CGFloat = 158
-    private let policyWidth: CGFloat = 94
+    private let targetWidth: CGFloat = 156
+    private let policyWidth: CGFloat = 92
 
     var body: some View {
         let output = self.viewModel.output
@@ -31,7 +31,7 @@ struct RulesTabView: TranslatingView {
                         .font(.app(size: T.FontSize.caption, weight: .medium))
                         .foregroundStyle(nativeSecondaryLabel)
                         .frame(width: self.targetWidth, alignment: .leading)
-                        .padding(.trailing, T.space6)
+                        .padding(.trailing, T.space8)
                     if !self.viewModel.groupByPolicy {
                         Text(self.tr("ui.rules.column.policy"))
                             .font(.app(size: T.FontSize.caption, weight: .medium))
@@ -170,7 +170,7 @@ struct RulesTabView: TranslatingView {
                     .font(.app(size: T.FontSize.caption, weight: .bold))
                     .foregroundStyle(hovered ? nativePrimaryLabel : nativeSecondaryLabel)
                     .frame(width: T.rowIconWidth)
-                    .padding(.trailing, T.space6)
+                    .padding(.trailing, T.space8)
 
                 Text(name)
                     .font(.app(size: T.FontSize.body, weight: .semibold))
@@ -251,12 +251,12 @@ struct RulesTabView: TranslatingView {
 
         return HStack(spacing: 0) {
             Image(systemName: self.ruleTypeIcon(for: typeText))
-                .font(.app(size: T.FontSize.body, weight: .medium))
+                .font(.app(size: T.FontSize.callout, weight: .medium))
                 .foregroundStyle(T.categoryColor)
                 .frame(width: T.rowIconWidth)
-                .padding(.trailing, T.space6)
+                .padding(.trailing, T.space8)
 
-            VStack(alignment: .leading, spacing: T.space1) {
+            VStack(alignment: .leading, spacing: T.space2) {
                 Text(targetText)
                     .font(.app(size: T.FontSize.body, weight: .medium))
                     .foregroundStyle(nativePrimaryLabel)
@@ -268,8 +268,8 @@ struct RulesTabView: TranslatingView {
                     .foregroundStyle(nativeSecondaryLabel)
                     .lineLimit(1)
             }
-            .frame(width: self.targetWidth + (showsPolicy ? 0 : self.policyWidth + T.space6), alignment: .leading)
-            .padding(.trailing, T.space6)
+            .frame(width: self.targetWidth + (showsPolicy ? 0 : self.policyWidth + T.space8), alignment: .leading)
+            .padding(.trailing, T.space8)
 
             if showsPolicy {
                 HStack(spacing: T.space1) {
@@ -288,7 +288,7 @@ struct RulesTabView: TranslatingView {
                 .frame(width: self.policyWidth, alignment: .leading)
             }
 
-            VStack(alignment: .trailing, spacing: T.space1) {
+            VStack(alignment: .trailing, spacing: T.space2) {
                 if stats.hasProvider {
                     Text("\(stats.count)")
                         .font(.app(size: T.FontSize.callout))
@@ -303,6 +303,7 @@ struct RulesTabView: TranslatingView {
                         .lineLimit(1)
                 }
             }
+            .monospacedDigit()
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, T.space4)

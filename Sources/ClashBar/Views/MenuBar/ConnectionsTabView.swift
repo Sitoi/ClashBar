@@ -13,7 +13,7 @@ struct ConnectionsTabView: TranslatingView {
     @StateObject private var viewModel = ConnectionsViewModel()
 
     private enum ConnectionsLayout {
-        static let secondLineSpacing: CGFloat = T.space4
+        static let secondLineSpacing: CGFloat = T.space8
         static let rowLineHeight: CGFloat = 16
         static let rowContentWidth = T.contentWidth - T.rowTextOffset
     }
@@ -133,16 +133,16 @@ struct ConnectionsTabView: TranslatingView {
         let parsedRule = self.parseConnectionRule(conn.rule)
         let rulePayload = conn.rulePayload.trimmedNonEmpty ?? parsedRule?.payload.trimmedNonEmpty
 
-        return HStack(alignment: .top, spacing: T.space6) {
+        return HStack(alignment: .top, spacing: T.space8) {
             Image(systemName: self.connectionSymbol(for: conn))
-                .font(.app(size: T.FontSize.body, weight: .semibold))
+                .font(.app(size: T.FontSize.callout, weight: .medium))
                 .foregroundStyle(T.categoryColor)
                 .frame(
                     width: T.rowIconWidth,
                     height: ConnectionsLayout.rowLineHeight,
                     alignment: .center)
 
-            VStack(alignment: .leading, spacing: T.space1) {
+            VStack(alignment: .leading, spacing: T.space2) {
                 self.connectionRowTopLine(host: hostText, rule: parsedRule?.type, payload: rulePayload)
                 self.connectionRowMetrics(time: timeText, network: networkType, up: upText, down: downText)
                 HStack(spacing: T.space6) {

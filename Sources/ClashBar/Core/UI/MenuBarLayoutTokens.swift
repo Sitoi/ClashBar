@@ -2,14 +2,17 @@ import SwiftUI
 
 enum MenuBarLayoutTokens {
     static let panelWidth: CGFloat = 388
-    static let panelInset: CGFloat = 8
-    static let sectionSpacing: CGFloat = 12
 
     static let space1: CGFloat = 1
     static let space2: CGFloat = 2
     static let space4: CGFloat = 4
     static let space6: CGFloat = 6
     static let space8: CGFloat = 8
+    static let space12: CGFloat = 12
+    static let space16: CGFloat = 16
+
+    static let panelInset = space8
+    static let sectionSpacing = space12
 
     static let segmentFill = Color(nsColor: .controlColor)
     static let primaryLabel = Color(nsColor: .labelColor)
@@ -35,7 +38,7 @@ enum MenuBarLayoutTokens {
     static let listActionWidth = 2 * listActionSize + space4
     static let listCountWidth: CGFloat = 60
     static let listFilterWidth = (contentWidth - 4 * space4 - listAccessoryWidth - listCountWidth) / 2
-    static let proxyGroupRowHeight: CGFloat = 23
+    static let proxyGroupRowHeight: CGFloat = 24
     static let menuDetailRowHeight: CGFloat = 40
     static let controlRowHeight: CGFloat = 26
     static let rowHeight: CGFloat = 34
@@ -43,7 +46,7 @@ enum MenuBarLayoutTokens {
     static let footerHeight: CGFloat = 30
 
     static let rowIconWidth: CGFloat = 20
-    static let rowTextOffset = rowIconWidth + space6
+    static let rowTextOffset = rowIconWidth + space8
     static let contentWidth = panelWidth - 2 * (panelInset + space4)
 
     static let minimumScale: CGFloat = 0.85

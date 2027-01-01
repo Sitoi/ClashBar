@@ -41,31 +41,31 @@ extension TranslatingView {
         }
 
         // Keep the status column stable while a probe changes state.
-        return Text(self.tr("ui.machine.status.failed"))
-            .padding(.leading, T.space6 + T.space4)
-            .hidden()
-            .overlay(alignment: .trailing) {
-                VStack(alignment: .trailing, spacing: T.space2) {
-                    HStack(spacing: T.space4) {
-                        Circle().fill(self.machineStatusTint(status)).frame(width: T.space6, height: T.space6)
+        return HStack(spacing: T.space6) {
+            Text(self.tr("ui.machine.status.failed"))
+                .frame(minWidth: 56)
+                .hidden()
+                .overlay(alignment: .trailing) {
+                    VStack(alignment: .trailing, spacing: T.space2) {
                         Text(title).foregroundStyle(self.nativePrimaryLabel)
+                        if case let .connected(version) = status, !version.isEmpty {
+                            Text(version.first?.isNumber == true ? "v\(version)" : version)
+                                .fontWeight(.regular)
+                                .foregroundStyle(self.nativeSecondaryLabel)
+                                .truncationMode(.middle)
+                        }
                     }
-                    if case let .connected(version) = status, !version.isEmpty {
-                        Text(version.first?.isNumber == true ? "v\(version)" : version)
-                            .fontWeight(.regular)
-                            .foregroundStyle(self.nativeSecondaryLabel)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.app(size: T.FontSize.caption, weight: .medium))
-            .fixedSize()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title)
-            .accessibilityValue(detail == title ? "" : detail)
-            .help(detail)
+            Circle().fill(self.machineStatusTint(status)).frame(width: T.space6, height: T.space6)
+        }
+        .font(.app(size: T.FontSize.caption, weight: .medium))
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(detail == title ? "" : detail)
+        .help(detail)
     }
 
     var coreLogLevelMenu: some View {
@@ -182,7 +182,7 @@ extension View {
 
     func menuTextAction(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: T.space6) {
+            HStack(spacing: T.space8) {
                 Image(systemName: symbol).frame(width: T.rowIconWidth)
                 Text(title)
             }
@@ -196,7 +196,7 @@ extension View {
     }
 
     func controlRowLabel(symbol: String, title: String) -> some View {
-        HStack(spacing: T.space6) {
+        HStack(spacing: T.space8) {
             Image(systemName: symbol)
                 .font(.app(size: T.FontSize.callout, weight: .medium))
                 .foregroundStyle(self.nativeSecondaryLabel)
@@ -224,8 +224,8 @@ extension View {
             count: count,
             leading: {
                 Image(systemName: symbol)
-                    .font(.app(size: T.FontSize.body, weight: .semibold))
-                    .foregroundStyle(T.categoryColor)
+                    .font(.app(size: T.FontSize.callout, weight: .semibold))
+                    .foregroundStyle(self.nativeAccent)
             },
             trailing: trailing)
     }
@@ -252,9 +252,10 @@ extension View {
 
     func emptyCard(_ text: String) -> some View {
         Text(text)
-            .font(.app(size: T.FontSize.body, weight: .regular))
+            .font(.app(size: T.FontSize.callout))
             .foregroundStyle(self.nativeSecondaryLabel)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, T.rowTextOffset)
             .menuRowPadding()
     }
 
@@ -359,7 +360,7 @@ private struct SectionHeader<Leading: View>: ViewModifier {
     let leading: Leading
 
     func body(content: Content) -> some View {
-        HStack(spacing: T.space6) {
+        HStack(spacing: T.space8) {
             self.leading.frame(width: T.rowIconWidth, height: T.rowIconWidth)
 
             Text(self.title)
@@ -370,7 +371,7 @@ private struct SectionHeader<Leading: View>: ViewModifier {
 
             if let count = self.count {
                 Text(count)
-                    .font(.app(size: T.FontSize.callout, weight: .medium))
+                    .font(.app(size: T.FontSize.caption, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(content.nativeSecondaryLabel)
                     .fixedSize()
@@ -390,7 +391,7 @@ private struct ControlRow: ViewModifier {
     let symbol: String
 
     func body(content: Content) -> some View {
-        HStack(spacing: T.space6) {
+        HStack(spacing: T.space8) {
             content.controlRowLabel(symbol: self.symbol, title: self.title)
                 .minimumScaleFactor(T.minimumScale)
                 .layoutPriority(1)

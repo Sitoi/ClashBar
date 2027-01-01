@@ -150,7 +150,7 @@ struct SystemTabView: TranslatingView {
         action: @escaping () -> Void) -> some View
     {
         Button(action: action) {
-            HStack(spacing: T.space6) {
+            HStack(spacing: T.space8) {
                 Group {
                     if loading {
                         ProgressView().controlSize(.mini)

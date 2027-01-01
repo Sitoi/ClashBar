@@ -104,6 +104,7 @@
 "ui.machine.field.port_hint" = "请输入 1 到 65535 之间的端口。";
 "ui.machine.field.name" = "名称";
 "ui.machine.field.host" = "主机地址";
+"ui.machine.field.host_hint" = "输入控制器域名或 IP 地址后，可预览连接地址。";
 "ui.machine.field.port" = "端口";
 "ui.machine.field.web_ui" = "WebUI 目录";
 "ui.machine.field.web_ui_invalid" = "请填写相对目录名（如 xd），留空可自动识别。";
@@ -121,6 +122,7 @@
 "ui.nodes.latency" = "延迟";
 "ui.nodes.latency_ms" = "延迟 ms";
 "ui.quick.switch_config" = "切换配置";
+"ui.quick.no_config" = "未选择配置";
 "ui.quick.import_file" = "导入文件";
 "ui.quick.import_url" = "添加订阅";
 "ui.quick.ssid.auto_switch" = "Wi-Fi 自动切换";
@@ -138,6 +140,7 @@
 "ui.exit.latency" = "HTTPS 请求发出至收到响应头的耗时，包含建立连接的时间";
 "ui.exit.privacy" = "系统代理或 TUN 开启时，首次展开和切换节点、配置后会自动检测。直连模式仅手动检测。结果仅保留在本次会话中，直连网站可能看到你的公网 IP。";
 "ui.exit.direct_route" = "直连";
+"ui.exit.pending" = "待检测";
 "ui.exit.rejected" = "已拦截";
 "ui.exit.rejected_hint" = "当前策略为 REJECT，已跳过检测，没有出口 IP。";
 "ui.exit.unsupported" = "无 IP 回显";
@@ -156,6 +159,7 @@
 "ui.quick.remote.filename_label" = "文件名";
 "ui.quick.remote.filename_placeholder" = "留空则自动推断";
 "ui.quick.remote.refreshing" = "刷新中";
+"ui.quick.remote.no_history" = "暂无更新记录";
 "app.config.recovered" = "已恢复可用配置";
 "log.config.recovery_failed" = "未能恢复配置或保存快照：%@";
 "log.config.rejected_copy" = "未通过的配置已另存至 %@";

@@ -36,10 +36,16 @@ extension MenuBarRootView {
                             .lineLimit(1)
                             .minimumScaleFactor(T.minimumScale)
                     }
-                    .font(.app(size: T.FontSize.callout, weight: selected ? .bold : .medium))
+                    .font(.app(size: T.FontSize.callout, weight: selected ? .semibold : .medium))
                     .foregroundStyle(selected ? self.nativeAccent : self.nativeSecondaryLabel)
                     .frame(minWidth: tab == .connections && self.language == .en ? 96 : nil, maxWidth: .infinity)
-                    .frame(height: 30)
+                    .frame(height: 32)
+                    .overlay(alignment: .bottom) {
+                        if selected {
+                            Capsule().fill(self.nativeAccent)
+                                .frame(width: T.space16, height: T.space2)
+                        }
+                    }
                     .background(self.nativeHoverRowBackground(!selected && self.hoveredTab == tab))
                     .contentShape(Rectangle())
                 }

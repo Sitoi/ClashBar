@@ -2178,9 +2178,9 @@ struct DashboardTests {
         let title = String(repeating: "W", count: 24)
         let row = NSHostingView(rootView: AttachedPopoverMenuItem(title: title) {}).fittingSize
         #expect(measure(title).width == row.width + 2 * MenuBarLayoutTokens.panelInset)
-        #expect(short.height == MenuBarLayoutTokens.proxyGroupRowHeight + 2 * MenuBarLayoutTokens.space6)
+        #expect(short.height == MenuBarLayoutTokens.proxyGroupRowHeight + 2 * MenuBarLayoutTokens.panelInset)
         #expect(address.width > short.width && address.width < longest.width)
-        #expect(address.height == MenuBarLayoutTokens.menuDetailRowHeight + 2 * MenuBarLayoutTokens.space6)
+        #expect(address.height == MenuBarLayoutTokens.menuDetailRowHeight + 2 * MenuBarLayoutTokens.panelInset)
         #expect(longest.width == 560)
         #expect(longest.height == short.height)
     }
@@ -2206,7 +2206,7 @@ struct DashboardTests {
         for count in [1, 26, 200] {
             let nodes = (1...count).map { "Tokyo \($0)" }
             let size = self.measureNodeMenu(nodes)
-            let content = T.sectionHeaderHeight + CGFloat(count) * T.proxyGroupRowHeight + 2 * T.space6
+            let content = T.sectionHeaderHeight + CGFloat(count) * T.proxyGroupRowHeight + 2 * T.panelInset
             let available = context.visibleFrame.height - 2 * T.panelInset
             let placement = try #require(context.sideAttachedPlacement(
                 contentSize: size,
@@ -2253,7 +2253,7 @@ struct DashboardTests {
             try await Task.sleep(for: .milliseconds(10))
             view.layoutSubtreeIfNeeded()
         }
-        #expect(scroll.frame.height == 470 - T.sectionHeaderHeight - 2 * T.space6)
+        #expect(scroll.frame.height == 470 - T.sectionHeaderHeight - 2 * T.panelInset)
         #expect(abs(scroll.documentVisibleRect.midY - center) <= 1)
     }
 

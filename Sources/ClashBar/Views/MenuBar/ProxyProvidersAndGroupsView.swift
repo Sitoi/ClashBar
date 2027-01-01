@@ -26,7 +26,7 @@ extension ProxyTabView {
         return VStack(alignment: .leading, spacing: T.space2) {
             self.menuSectionHeader(
                 tr("ui.section.proxy_providers"),
-                symbol: "externaldrive.fill",
+                symbol: "externaldrive",
                 count: "\(providerCount)")
             {
                 self.sectionDisclosure(isCollapsed: self.$isProxyProvidersCollapsed, reduceMotion: self.reduceMotion)
@@ -68,7 +68,7 @@ extension ProxyTabView {
         let hasSubscription = detail?.subscriptionInfo != nil
 
         return VStack(alignment: .leading, spacing: T.space2) {
-            HStack(alignment: .center, spacing: T.space6) {
+            HStack(alignment: .center, spacing: T.space8) {
                 Image(systemName: "shippingbox")
                     .font(.app(size: T.FontSize.callout, weight: .medium))
                     .foregroundStyle(self.nativeSecondaryLabel)
@@ -77,7 +77,7 @@ extension ProxyTabView {
                     HStack(alignment: .center, spacing: T.space4) {
                         Text(name)
                             .help(name)
-                            .font(.app(size: T.FontSize.body, weight: .medium))
+                            .font(.app(size: T.FontSize.callout, weight: .medium))
                             .foregroundStyle(nativePrimaryLabel)
                             .lineLimit(1)
                             .layoutPriority(1)
@@ -133,7 +133,8 @@ extension ProxyTabView {
                 .padding(.leading, T.rowTextOffset)
             }
         }
-        .menuRowPadding(vertical: T.space4)
+        .monospacedDigit()
+        .menuRowPadding(vertical: T.space2)
         .background(nativeHoverRowBackground(hovered))
         .onHover { hoveredProviderName = self.nextHovered(
             current: hoveredProviderName,
@@ -258,7 +259,7 @@ extension ProxyTabView {
 
         // The side panel clamps this menu to the anchor screen's visible frame.
         return AttachedPopoverMenu(maxHeight: .infinity) { isHovered in
-            HStack(spacing: T.space6) {
+            HStack(spacing: T.space8) {
                 self.proxyGroupLabel(group)
 
                 Text(currentNode)
@@ -292,7 +293,7 @@ extension ProxyTabView {
 
     private func proxyGroupLabel(_ group: ProxyGroup) -> some View {
         let label = Self.groupLabelParts(group)
-        return HStack(spacing: T.space6) {
+        return HStack(spacing: T.space8) {
             self.proxyGroupLeadingIcon(label.icon, emoji: label.emoji)
             if !label.title.isEmpty {
                 Text(label.title)
@@ -302,7 +303,7 @@ extension ProxyTabView {
                     .frame(maxWidth: T.contentWidth / 3, alignment: .leading)
             }
         }
-        .font(.app(size: T.FontSize.body, weight: .medium))
+        .font(.app(size: T.FontSize.callout, weight: .medium))
         .foregroundStyle(self.nativePrimaryLabel)
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
@@ -330,7 +331,7 @@ extension ProxyTabView {
             self.menuSectionHeader(label.title, count: String(count)) {
                 self.proxyGroupLeadingIcon(label.icon, emoji: label.emoji)
             } trailing: {
-                HStack(spacing: T.space4) {
+                HStack(spacing: T.space8) {
                     if !self.proxyStore.proxyNodeTypes.isEmpty {
                         Text(self.tr("ui.nodes.protocol"))
                     }
@@ -370,7 +371,7 @@ extension ProxyTabView {
 
     private func nodeStatus(group: String, node: String) -> some View {
         let samples = appViewModel.delaySamples(group: group, node: node)
-        return HStack(spacing: T.space4) {
+        return HStack(spacing: T.space8) {
             if let type = proxyStore.proxyNodeTypes[node].trimmedNonEmpty {
                 Text(type)
                     .font(.app(size: T.FontSize.caption))
@@ -443,9 +444,9 @@ private final class NodeMenuSnapshot: ObservableObject {
 
     init(nodes: [String], types: [String: String]) {
         self.nodes = nodes
-        let titleFont = NSFont.monospacedDigitSystemFont(ofSize: T.FontSize.body, weight: .semibold)
+        let titleFont = NSFont.monospacedDigitSystemFont(ofSize: T.FontSize.callout, weight: .semibold)
         let typeFont = NSFont.monospacedDigitSystemFont(ofSize: T.FontSize.caption, weight: .regular)
-        let controls = T.rowTextOffset + T.space6 + Self.delayWidth + T.space4 + T.listActionSize
+        let controls = T.rowTextOffset + T.space8 + Self.delayWidth + T.space8 + T.listActionSize
         var typeWidths: [String: CGFloat] = [:]
         var widest: CGFloat = 0
         for node in nodes {
@@ -454,7 +455,7 @@ private final class NodeMenuSnapshot: ObservableObject {
                 let typeWidth = typeWidths[type] ??
                     ceil((type as NSString).size(withAttributes: [.font: typeFont]).width)
                 typeWidths[type] = typeWidth
-                width += T.space4 + min(typeWidth, Self.typeLimit)
+                width += T.space8 + min(typeWidth, Self.typeLimit)
             }
             widest = max(widest, width)
         }

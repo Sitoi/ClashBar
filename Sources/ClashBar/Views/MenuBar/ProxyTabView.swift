@@ -83,14 +83,14 @@ struct ProxyTabView: TranslatingView {
         }
     }
 
-    private func configMenuRemoteSubtitle(state: RemoteConfigMenuState) -> String? {
+    private func configMenuRemoteSubtitle(state: RemoteConfigMenuState) -> String {
         ValueFormatter.remoteConfigMenuStatusLine(
             autoUpdateEnabled: state.autoUpdateEnabled,
             nextUpdateAt: state.nextUpdateAt,
             lastUpdateAt: state.updatedAt,
             language: self.appViewModel.uiLanguage)
             ?? state.updatedAt.map(ValueFormatter.dateTime)
-            ?? "--"
+            ?? self.tr("ui.quick.remote.no_history")
     }
 
     private func configMenuSSIDBadgeText(for ssids: [String]) -> String? {
@@ -195,10 +195,10 @@ struct ProxyTabView: TranslatingView {
                         Text(ssids).lineLimit(1).truncationMode(.middle)
                     }
                     .font(.app(size: T.FontSize.caption))
-                    .foregroundStyle(T.detailLabel)
+                    .foregroundStyle(self.nativeSecondaryLabel)
                     .frame(maxWidth: 110, alignment: .trailing)
                     .fixedSize(horizontal: true, vertical: false)
-                    .padding(.trailing, reserveRefresh ? T.listActionSize + T.space4 : 0)
+                    .padding(.trailing, reserveRefresh ? T.listActionSize + T.space8 : 0)
                     .help(context.ssidBadgeHelpText ?? ssids)
                 }
             },
@@ -274,7 +274,7 @@ struct ProxyTabView: TranslatingView {
                             self.tr("ui.quick.configs.remote_section"),
                             symbol: "icloud",
                             count: String(remoteContexts.count))
-                            .padding(.top, localContexts.isEmpty ? 0 : T.space4)
+                            .padding(.top, localContexts.isEmpty ? 0 : T.space8)
                         ForEach(remoteContexts) { context in
                             self.configMenuItem(for: context, dismiss: dismiss)
                         }
@@ -284,7 +284,7 @@ struct ProxyTabView: TranslatingView {
             AttachedPopoverMenuDivider()
         }
 
-        HStack(spacing: T.space8) {
+        HStack(spacing: T.space12) {
             self.menuTextAction(self.tr("ui.quick.import_file"), symbol: "square.and.arrow.down") {
                 dismiss()
                 Task { await self.appViewModel.importLocalConfigFile() }
@@ -352,6 +352,8 @@ struct ProxyTabView: TranslatingView {
     }
 
     var proxyQuickRows: some View {
+        let configName = self.appViewModel.selectedConfigName
+        let configLabel = configName == "-" ? self.tr("ui.quick.no_config") : configName
         let localTargetDisplay = self.appViewModel.localProxyCommandTargetDisplay()
         let managedTargetDisplay = self.appViewModel.managedEndpointProxyCommandTargetDisplay()
         let showManagedTargetAction = localTargetDisplay != managedTargetDisplay
@@ -364,7 +366,7 @@ struct ProxyTabView: TranslatingView {
                 label: { hovered in
                     self.controlRow(self.tr("ui.quick.switch_config"), symbol: "doc.text") {
                         HStack(spacing: T.space2) {
-                            Text(self.appViewModel.selectedConfigName)
+                            Text(configLabel)
                                 .font(.app(size: T.FontSize.callout))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
@@ -376,7 +378,7 @@ struct ProxyTabView: TranslatingView {
                         }
                     }
                     .background(self.nativeHoverRowBackground(hovered))
-                    .help(self.appViewModel.selectedConfigName)
+                    .help(configLabel)
                 },
                 content: { dismiss in
                     self.configMenuContent(dismiss: dismiss)
@@ -457,7 +459,7 @@ struct ProxyTabView: TranslatingView {
     }
 
     var systemProxyQuickToggleRow: some View {
-        HStack(spacing: T.space6) {
+        HStack(spacing: T.space8) {
             Image(systemName: "network")
                 .font(.app(size: T.FontSize.callout, weight: .medium))
                 .foregroundStyle(self.nativeSecondaryLabel)

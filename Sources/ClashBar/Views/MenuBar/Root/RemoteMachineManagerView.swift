@@ -31,7 +31,7 @@ struct RemoteMachineManagerView: TranslatingView {
     }
 
     var body: some View {
-        VStack(spacing: T.space6) {
+        VStack(spacing: T.space8) {
             self.menuSectionHeader(
                 self.headerTitle,
                 symbol: "server.rack",
@@ -82,7 +82,7 @@ struct RemoteMachineManagerView: TranslatingView {
         let showLocal = !self.appViewModel.isRemoteOnly
         let visibleRows = min(self.store.machines.count, showLocal ? 6 : 7)
 
-        return VStack(spacing: 0) {
+        return VStack(spacing: T.space8) {
             if showLocal {
                 AttachedPopoverMenuItem(
                     title: self.tr("ui.machine.local"),
@@ -109,7 +109,7 @@ struct RemoteMachineManagerView: TranslatingView {
     }
 
     private var emptyMachines: some View {
-        VStack(spacing: T.space6) {
+        VStack(spacing: T.space8) {
             Image(systemName: "server.rack")
                 .font(.system(size: 24, weight: .medium))
                 .foregroundStyle(self.nativeAccent)
@@ -131,8 +131,7 @@ struct RemoteMachineManagerView: TranslatingView {
             .appBorderedButtonStyle(prominent: true)
             .padding(.top, T.space8)
         }
-        .padding(.vertical, T.sectionSpacing * 2)
-        .padding(.horizontal, T.sectionSpacing)
+        .padding(T.space16)
         .frame(maxWidth: .infinity)
     }
 
@@ -241,7 +240,7 @@ private struct RemoteMachineEditorView: TranslatingView {
     var body: some View {
         let hint = self.validationHint
         let preview = hint ?? self.connectionPreview
-        return VStack(spacing: T.space6) {
+        return VStack(spacing: T.space8) {
             self.field(.name, self.tr("ui.machine.field.name"), symbol: "tag") {
                 TextField(self.tr("ui.machine.field.name_hint"), text: self.$name)
             }
@@ -254,7 +253,7 @@ private struct RemoteMachineEditorView: TranslatingView {
                     TextField("9090", text: self.$port)
                         .multilineTextAlignment(.center)
                 }
-                .frame(width: 60)
+                .frame(width: 56)
             }
             self.field(.secret, self.tr("ui.machine.field.secret"), symbol: "key") {
                 SecureField(self.tr("ui.machine.field.optional"), text: self.$secret)
@@ -272,7 +271,7 @@ private struct RemoteMachineEditorView: TranslatingView {
             }
             .frame(height: T.controlRowHeight)
 
-            HStack(alignment: .firstTextBaseline, spacing: T.space6) {
+            HStack(alignment: .firstTextBaseline, spacing: T.space8) {
                 Image(systemName: hint != nil ? "exclamationmark.triangle.fill" : "link")
                     .foregroundStyle(hint != nil ? self.nativeWarning : T.categoryColor)
                     .frame(width: T.rowIconWidth)
@@ -322,7 +321,7 @@ private struct RemoteMachineEditorView: TranslatingView {
     {
         HStack(spacing: T.space8) {
             self.controlRowLabel(symbol: symbol, title: title)
-                .frame(width: 106, alignment: .leading)
+                .frame(width: 116, alignment: .leading)
             self.input(field, title: field == .host ? self.tr("ui.machine.field.host") : title, content: content)
         }
     }
@@ -350,10 +349,11 @@ private struct RemoteMachineEditorView: TranslatingView {
     }
 
     private var connectionPreview: String {
+        guard let host = self.host.trimmedNonEmpty else { return self.tr("ui.machine.field.host_hint") }
         let address = self.tr(
             "ui.machine.preview",
             self.useHTTPS ? "https" : "http",
-            self.host.trimmedNonEmpty ?? "controller.example.com",
+            host,
             self.port.trimmedNonEmpty ?? "9090")
         guard let name = self.appViewModel.normalizedExternalUIName(self.externalUIName) else { return address }
         return "\(address)/ui/\(name)/"

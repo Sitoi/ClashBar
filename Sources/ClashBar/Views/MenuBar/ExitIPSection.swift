@@ -109,7 +109,7 @@ struct ExitIPSection: TranslatingView {
         let check = self.store.checks[url]
         let measurement = check?.measurement
         let host = url.host ?? url.absoluteString
-        return HStack(spacing: T.space6) {
+        return HStack(spacing: T.space8) {
             Group {
                 if case let .address(address) = measurement?.result, let flag = address.flag {
                     Text(flag).accessibilityLabel(address.country ?? flag)
@@ -122,45 +122,43 @@ struct ExitIPSection: TranslatingView {
                 .lineLimit(1).truncationMode(.middle)
                 .help(url.absoluteString)
             Spacer(minLength: 0)
-            self.status(measurement?.result, policy: check?.policy)
+            self.status(check)
                 .font(.app(size: T.FontSize.caption, weight: .medium))
                 .foregroundStyle(self.nativeSecondaryLabel)
                 .lineLimit(1)
             HStack(spacing: T.space2) {
-                self.delayBadge(
-                    check?.samples ?? [],
-                    showHistory: self.showLatencyHistory,
-                    hint: self.tr("ui.exit.latency"))
+                if let samples = check?.samples, !samples.isEmpty {
+                    self.delayBadge(samples, showHistory: self.showLatencyHistory, hint: self.tr("ui.exit.latency"))
+                }
                 self.compactAsyncIconButton(
                     symbol: "arrow.clockwise",
                     label: host + "\n" + self.tr("ui.exit.privacy"),
                     tint: self.nativeAccent,
                     isLoading: check?.loading == true,
-                    size: T.compactRowHeight,
+                    size: T.listActionSize,
                     fontSize: T.FontSize.caption)
                 {
                     self.store.check([url], route: self.route, measure: self.measure)
                 }
-                .frame(width: T.listActionSize)
                 .disabled(check?.policy == .reject)
             }
             .fixedSize(horizontal: true, vertical: false)
         }
         .font(.app(size: T.FontSize.callout, weight: .medium))
         .foregroundStyle(self.nativePrimaryLabel)
-        .frame(height: T.compactRowHeight)
+        .frame(height: T.proxyGroupRowHeight)
         .padding(.horizontal, T.space4)
     }
 
     @ViewBuilder
-    private func status(_ result: ExitIPService.Result?, policy: ExitIPStore.Policy?) -> some View {
-        if policy == .reject {
+    private func status(_ check: ExitIPStore.Check?) -> some View {
+        if check?.policy == .reject {
             Text(self.tr("ui.exit.rejected")).help(self.tr("ui.exit.rejected_hint"))
         } else {
-            if policy == .direct {
+            if check?.policy == .direct {
                 Text(self.tr("ui.exit.direct_route"))
             }
-            switch result {
+            switch check?.measurement?.result {
             case let .address(address):
                 Text(address.ip)
                     .monospacedDigit()
@@ -172,7 +170,7 @@ struct ExitIPSection: TranslatingView {
             case .failed:
                 Text(self.tr("ui.exit.failed")).foregroundStyle(self.nativePrimaryLabel)
             case nil:
-                Text("—")
+                Text(self.tr(check?.loading == true ? "ui.machine.status.checking" : "ui.exit.pending"))
             }
         }
     }
