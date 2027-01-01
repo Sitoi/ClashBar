@@ -75,26 +75,21 @@ extension MenuBarHeaderView {
 
     private func modeButton(_ mode: CoreMode, title: String, symbol: String) -> some View {
         let selected = self.appViewModel.currentMode == mode
-        // Reserve the same width for the selected symbol and the unselected label.
-        let symbolWidth: CGFloat = 10
-        let inset = selected ? T.space4 : T.space4 + (symbolWidth + T.space2) / 2
         return Button {
             guard !selected else { return }
             Task { await self.appViewModel.switchMode(to: mode) }
         } label: {
             HStack(spacing: T.space2) {
-                if selected {
-                    Image(systemName: symbol)
-                        .font(.app(size: T.FontSize.statusBar, weight: .semibold))
-                        .frame(width: symbolWidth)
-                        .accessibilityHidden(true)
-                }
+                Image(systemName: symbol)
+                    .font(.app(size: T.FontSize.statusBar, weight: .semibold))
+                    .frame(width: 10)
+                    .accessibilityHidden(true)
                 Text(title)
                     .font(.app(size: self.language == .en ? T.FontSize.caption : T.FontSize.callout, weight: .medium))
             }
             .foregroundStyle(selected ? self.nativeAccent : self.nativeSecondaryLabel)
             .lineLimit(1)
-            .padding(.horizontal, inset)
+            .padding(.horizontal, T.space4)
             .frame(minWidth: 44, minHeight: T.controlRowHeight)
             .background {
                 if selected {

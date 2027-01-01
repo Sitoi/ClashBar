@@ -75,7 +75,7 @@ struct MenuBarHeaderView: TranslatingView {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    .frame(width: 72, height: 72)
+                    .frame(width: 64, height: 64)
                     // Align the artwork, excluding the icon’s transparent margins.
                     .padding(-T.space8)
             } else {
@@ -84,7 +84,7 @@ struct MenuBarHeaderView: TranslatingView {
                     .symbolRenderingMode(.monochrome)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 56, height: 56)
+                    .frame(width: 48, height: 48)
                     .foregroundStyle(nativeAccent)
             }
         }

@@ -458,7 +458,11 @@ struct ProxyTabView: TranslatingView {
 
     var systemProxyQuickToggleRow: some View {
         HStack(spacing: T.space6) {
-            self.systemProxyCompositeIcon
+            Image(systemName: "network")
+                .font(.app(size: T.FontSize.callout, weight: .medium))
+                .foregroundStyle(self.nativeSecondaryLabel)
+                .frame(width: T.rowIconWidth, height: T.rowIconWidth)
+                .help(self.systemProxyIconHelp)
             HStack(spacing: T.space2) {
                 Text(self.systemProxyRowTitle)
                     .font(.app(size: T.FontSize.body))
@@ -593,52 +597,6 @@ struct ProxyTabView: TranslatingView {
             .accessibilityHint(hint)
     }
 
-    var systemProxyCompositeIcon: some View {
-        ZStack {
-            self.systemProxyCompositeIconLayer(
-                tint: self.systemProxyHelperInstalledTint,
-                alignment: .leading)
-            self.systemProxyCompositeIconLayer(
-                tint: self.systemProxyHelperProcessTint,
-                alignment: .trailing)
-        }
-        .frame(width: T.rowIconWidth, height: T.rowIconWidth)
-        .help(self.systemProxyCompositeIconHelp)
-    }
-
-    func systemProxyCompositeIconLayer(tint: Color, alignment: Alignment) -> some View {
-        Image(systemName: "network")
-            .font(.app(size: T.FontSize.body, weight: .semibold))
-            .foregroundStyle(tint)
-            .frame(width: T.rowIconWidth, height: T.rowIconWidth)
-            .mask(alignment: alignment) {
-                Rectangle()
-                    .frame(width: T.rowIconWidth / 2)
-            }
-    }
-
-    var systemProxyHelperInstalledTint: Color {
-        switch self.appViewModel.systemProxyHelperInstalled {
-        case .some(true):
-            nativePositive.opacity(T.Opacity.solid)
-        case .some(false):
-            nativeCritical.opacity(T.Opacity.solid)
-        case .none:
-            nativeSecondaryLabel
-        }
-    }
-
-    var systemProxyHelperProcessTint: Color {
-        switch self.appViewModel.systemProxyHelperProcessRunning {
-        case .some(true):
-            nativePositive.opacity(T.Opacity.solid)
-        case .some(false):
-            nativeWarning.opacity(T.Opacity.solid)
-        case .none:
-            nativeSecondaryLabel
-        }
-    }
-
     var systemProxyHelperInstalledHelp: String {
         let value = switch self.appViewModel.systemProxyHelperInstalled {
         case .some(true):
@@ -663,7 +621,7 @@ struct ProxyTabView: TranslatingView {
         return "\(self.tr("ui.system_proxy.helper_process")): \(value)"
     }
 
-    var systemProxyCompositeIconHelp: String {
+    var systemProxyIconHelp: String {
         "\(self.systemProxyHelperInstalledHelp)\n\(self.systemProxyHelperProcessHelp)"
     }
 }
